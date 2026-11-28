@@ -116,13 +116,13 @@ export function AtlasStudyFlowPanel({
           </div>
         </div>
         {!roadmap && (
-          <div className="mt-3 space-y-1">
+          <div className="mt-4 grid gap-2 sm:grid-cols-3">
             {discoveryChoices.map((choice) => (
               <Button
                 key={choice.title}
                 type="button"
                 variant="ghost"
-                className="h-auto min-h-9 w-full justify-start whitespace-normal px-2 py-2 text-left text-xs text-atlas-muted hover:bg-atlas-sidebar hover:text-atlas-foreground"
+                className="h-auto min-h-12 w-full justify-start whitespace-normal border border-atlas-border px-3 py-3 text-left text-sm text-atlas-muted hover:bg-atlas-sidebar hover:text-atlas-foreground"
                 onClick={() => onPrompt(choice.prompt)}
               >
                 {choice.title}
@@ -305,17 +305,17 @@ export function AtlasStudyFlowPanel({
               Get recovery help <RotateCcw className="ml-1 h-3 w-3" />
             </Button>
           </div>
-          <div className="space-y-3">
-            <p className="text-[11px] font-medium uppercase text-atlas-muted">Lessons and evidence</p>
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+            <p className="text-xs font-medium uppercase text-atlas-muted lg:col-span-2">Lessons and evidence</p>
             {lessons.map(({ objective, stage, lesson }) => {
               const priorEvidence = submittedEvidence.get(lesson.id) ?? [];
               const draftKey = `${branchId}:${flow?.revision}:${lesson.id}`;
               const draft = evidenceDrafts[draftKey] ?? "";
               return (
-                <article key={lesson.id} className="rounded-xl border border-atlas-border p-3">
+                <article key={lesson.id} className="min-w-0 rounded-xl border border-atlas-border p-4">
                   <p className="text-[10px] uppercase text-atlas-muted">{objective} · {stage}</p>
-                  <h4 className="mt-1 text-xs font-semibold text-atlas-foreground">{lesson.title}</h4>
-                  <p className="mt-1 text-xs leading-5 text-atlas-muted">{lesson.objective}</p>
+                  <h4 className="mt-1 text-sm font-semibold text-atlas-foreground">{lesson.title}</h4>
+                  <p className="mt-1 text-sm leading-6 text-atlas-muted">{lesson.objective}</p>
                   <p className="mt-2 text-xs text-atlas-foreground"><strong>Practice:</strong> {lesson.exercise}</p>
                   <p className="mt-1 text-xs text-atlas-muted"><strong>Mission:</strong> {lesson.mission}</p>
                   <p className="mt-1 text-xs text-atlas-muted"><strong>Evidence to show:</strong> {lesson.completionCriteria}</p>
