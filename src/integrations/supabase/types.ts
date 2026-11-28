@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      collaboration_usernames: {
+        Row: { user_id: string; username: string }
+        Insert: { user_id: string; username: string }
+        Update: { user_id?: string; username?: string }
+        Relationships: []
+      }
       pool_moderation_settings: {
         Row: { id: boolean; reporting_enabled: boolean }
         Insert: { id?: boolean; reporting_enabled?: boolean }
