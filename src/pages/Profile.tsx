@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { UsernameEditor } from "@/components/career/UsernameEditor";
 import { motion } from "framer-motion";
 import { ArrowLeft, Trophy, Flame, CheckCircle2, LogOut, Mail, Pencil, Check, Monitor, Briefcase, Palette, Users, ArrowRight, Link2 } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
@@ -175,6 +176,7 @@ export default function Profile() {
             <LogOut className="w-4 h-4" /> Sign out
           </button>
         </motion.div>
+        {user && <div className="mb-4"><UsernameEditor key={user.id} userId={user.id} /></div>}
         <motion.p className="text-muted-foreground mb-10" {...fadeUp(0.1)}>
           Track your overall growth across all branches.
         </motion.p>

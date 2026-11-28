@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { UsernameEditor } from "@/components/career/UsernameEditor";
 import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, Paperclip, RefreshCw, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
@@ -174,6 +175,26 @@ export default function CollaborationWorkspace() {
   const manager = teamMembership?.role === "owner" || teamMembership?.role === "admin";
   const owner = teamMembership?.role === "owner";
   const currentUserId = user?.id ?? "";
+  const [handleData, setHandleData] = useState<{ scope: string; names: Record<string, string> }>({ scope: "", names: {} });
+  const handleScope = `${currentUserId}:${teamId}`;
+  useEffect(() => {
+    let active = true;
+    if (!currentUserId || !activeTeam || !teamData || teamData.team.id !== teamId) return () => { active = false; };
+    const ids = [...new Set([currentUserId, ...teamData.members.map(member => member.user_id)])];
+    void supabase.from("collaboration_usernames").select("user_id,username").in("user_id", ids).then(({ data, error }) => {
+      if (!active) return;
+      if (error) { setHandleData({ scope: handleScope, names: {} }); return; }
+      setHandleData({ scope: handleScope, names: Object.fromEntries((data ?? []).map(row => [row.user_id, row.username])) });
+    });
+    return () => { active = false; };
+  }, [activeTeam, currentUserId, teamId, teamData, handleScope, revision]);
+  const handles = handleData.scope === handleScope ? handleData.names : {};
+  const memberLabel = (id: string) => {
+    if (handles[id]) return `@${handles[id]}`;
+    if (id === currentUserId) return "You";
+    const index = teamData?.team.id === teamId ? teamData.members.findIndex(member => member.user_id === id) : -1;
+    return index >= 0 ? `Member ${index + 1}` : "Group member";
+  };
   const currentScope: BriefScope = { userId: currentUserId, teamId, projectId };
   const roadmapOptions = studyFlow?.flow?.status === "active" && studyFlow.flow.active_roadmap
     ? studyFlow.flow.active_roadmap.objectives.flatMap((objective) =>
@@ -243,7 +264,7 @@ export default function CollaborationWorkspace() {
   if (!user) return null;
 
   return (
-    <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
+    <main className="min-h-screen bg-background px-3 py-4 text-foreground sm:px-6 sm:py-6">
       <div className="mx-auto max-w-7xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -272,8 +293,9 @@ export default function CollaborationWorkspace() {
           </section>
         )}
 
-        <div className="grid items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-          <aside className="space-y-5">
+        <div className="grid items-start gap-3 lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-5">
+          <aside className="min-w-0 space-y-3">
+            <UsernameEditor key={user.id} userId={user.id} onSaved={() => setRevision(value => value + 1)} />
             <details className={cardClass}>
               <summary className="cursor-pointer font-semibold">+ Create group</summary>
               <div className="mt-3">
@@ -325,7 +347,7 @@ export default function CollaborationWorkspace() {
             </details>
           </aside>
 
-          <div className="space-y-6">
+          <div className="min-w-0 space-y-3">
             {!activeTeam || !teamMembership ? (
               <section className={cardClass}>
                 <h2 className="text-xl font-bold">Your workspace starts here</h2>
@@ -361,7 +383,7 @@ export default function CollaborationWorkspace() {
                         }, "Ownership transferred");
                       }}>
                         <option value="">Transfer ownership…</option>
-                        {teamData?.members.filter((member) => member.user_id !== teamMembership.user_id).map((member) => <option key={member.user_id} value={member.user_id}>{member.user_id.slice(0, 8)}… ({member.role})</option>)}
+                        {teamData?.members.filter((member) => member.user_id !== teamMembership.user_id).map((member) => <option key={member.user_id} value={member.user_id}>{memberLabel(member.user_id)} ({member.role})</option>)}
                       </select>}
                     </div>
                   )}
@@ -390,7 +412,7 @@ export default function CollaborationWorkspace() {
                       <div className="space-y-2">
                         {teamData.joinRequests.map((request) => (
                           <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3 text-sm">
-                            <span>Learner {request.requester_id.slice(0, 8)}…</span>
+                            <span>Applicant {teamData.joinRequests.findIndex(item => item.id === request.id) + 1}</span>
                             <div className="flex gap-2">
                               <button disabled={busy} onClick={() => void approveJoin(request.id)} className="font-semibold text-primary">Approve</button>
                               <button disabled={busy} onClick={() => void declineJoin(request.id)} className="text-muted-foreground">Decline</button>
@@ -421,10 +443,10 @@ export default function CollaborationWorkspace() {
                     <div className="space-y-2">
                       {teamData?.members.map((member) => (
                         <div key={member.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/30 px-3 py-2 text-sm">
-                          <span>Learner {member.user_id.slice(0, 8)}… <span className="capitalize text-muted-foreground">· {member.role}</span></span>
+                          <span>{memberLabel(member.user_id)} <span className="capitalize text-muted-foreground">· {member.role}</span></span>
                           {member.user_id !== currentUserId && (
                             <div className="flex items-center gap-2">
-                              {owner && member.role !== "owner" && <select aria-label={`Role for ${member.user_id.slice(0, 8)}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={member.role} onChange={(event) => void changeRole(member, event.target.value as "admin" | "member")}>
+                              {owner && member.role !== "owner" && <select aria-label={`Role for ${memberLabel(member.user_id)}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={member.role} onChange={(event) => void changeRole(member, event.target.value as "admin" | "member")}>
                                 <option value="member">Member</option><option value="admin">Admin</option>
                               </select>}
                               {manager && (owner || member.role === "member") && <button disabled={busy} onClick={() => void removeMember(member)} className="text-xs text-destructive">Remove</button>}
@@ -469,6 +491,7 @@ export default function CollaborationWorkspace() {
                       key={`${currentUserId}:${teamId}:${project.id}`}
                       project={project}
                       teamMembers={teamData?.members ?? []}
+                      handles={handles}
                       manager={manager}
                       userId={currentUserId}
                       data={projectData}
@@ -535,6 +558,7 @@ export default function CollaborationWorkspace() {
   function ProjectWorkspace(props: {
     project: TeamProject;
     teamMembers: TeamMember[];
+    handles: Record<string, string>;
     manager: boolean;
     userId: string;
     data: ProjectWorkspaceData;
@@ -559,6 +583,12 @@ export default function CollaborationWorkspace() {
     onUpload: (file: File, title: string, description: string) => Promise<unknown>;
     onOpenAttachment: (resource: TeamProjectResource) => void;
   }) {
+    const label = (id: string) => {
+      if (props.handles[id]) return `@${props.handles[id]}`;
+      if (id === props.userId) return "You";
+      const index = props.teamMembers.findIndex(member => member.user_id === id);
+      return index >= 0 ? `Member ${index + 1}` : "Former member";
+    };
     const [message, setMessage] = useState("");
     const [view, setView] = useState<"chat" | "tasks" | "files">("chat");
     const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -630,7 +660,7 @@ export default function CollaborationWorkspace() {
             <input className={fieldClass} placeholder="Task title" value={task.title} onChange={(event) => setTask({ ...task, title: event.target.value })} required />
             <select className={fieldClass} aria-label="Assign task" value={task.assigneeId} onChange={(event) => setTask({ ...task, assigneeId: event.target.value })}>
               <option value="">Unassigned</option>
-              {props.teamMembers.map((member) => <option key={member.user_id} value={member.user_id}>{member.user_id.slice(0, 8)}…</option>)}
+              {props.teamMembers.map((member) => <option key={member.user_id} value={member.user_id}>{label(member.user_id)}</option>)}
             </select>
             <input className={fieldClass} type="date" value={task.dueDate} onChange={(event) => setTask({ ...task, dueDate: event.target.value })} />
             <select className={fieldClass} value={task.priority} onChange={(event) => setTask({ ...task, priority: event.target.value as typeof task.priority })}>
@@ -649,7 +679,7 @@ export default function CollaborationWorkspace() {
                     <div>
                       <h4 className="font-semibold">{item.title}</h4>
                       <p className="mt-1 text-sm text-muted-foreground">{item.description || "No task details."}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">Assigned to {item.assignee_id ? `${item.assignee_id.slice(0, 8)}…` : "no one"} · {item.priority} priority{item.due_at ? ` · Due ${new Date(item.due_at).toLocaleDateString()}` : ""}</p>
+                      <p className="mt-2 text-xs text-muted-foreground">Assigned to {item.assignee_id ? label(item.assignee_id) : "no one"} · {item.priority} priority{item.due_at ? ` · Due ${new Date(item.due_at).toLocaleDateString()}` : ""}</p>
                     </div>
                     <select className="rounded-lg border border-border bg-background px-2 py-1 text-xs" value={item.status} disabled={props.busy || (!props.manager && !isAssigned)} aria-label={`Status for ${item.title}`} onChange={(event) => void props.onAction(() => props.onSetTaskStatus(item.id, event.target.value as TeamProjectTask["status"]), "Task updated")}>
                       {["todo", "in_progress", "blocked", "completed"].map((status) => <option value={status} key={status}>{status.replace("_", " ")}</option>)}
@@ -810,22 +840,29 @@ export default function CollaborationWorkspace() {
         </section>
 
         <section hidden={view !== "chat"} aria-label="Project group chat">
-          <div className="flex h-[clamp(320px,58dvh,680px)] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+          <div className="flex h-[clamp(360px,62dvh,760px)] min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
               <span className="text-xs font-medium text-muted-foreground">Messages</span>
               <button type="button" onClick={props.onRefresh} disabled={props.busy} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Refresh messages" title="Refresh messages"><RefreshCw className="h-4 w-4" /></button>
             </div>
-            <div ref={chatScrollRef} role="log" aria-label="Messages" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-4">
-              {props.data.messages.map((item) => {
+            <div ref={chatScrollRef} role="log" aria-label="Messages" className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain bg-background/50 p-3 sm:p-5">
+              {props.data.messages.map((item, index) => {
                 const mine = item.author_id === props.userId;
+                const previous = props.data.messages[index - 1];
+                const day = new Date(item.created_at).toLocaleDateString();
+                const newDay = !previous || new Date(previous.created_at).toLocaleDateString() !== day;
+                const grouped = !newDay && previous?.author_id === item.author_id;
                 return (
-                  <div key={item.id} className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
-                    {!mine && <div aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{item.author_id.slice(0, 2).toUpperCase()}</div>}
+                  <div key={item.id}>
+                    {newDay && <p className="my-4 text-center text-[11px] font-medium text-muted-foreground">{day}</p>}
+                    <div className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+                    {!mine && <div aria-hidden="true" className={`grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ${grouped ? "invisible" : ""}`}>{label(item.author_id).replace(/^@/, "").slice(0, 2).toUpperCase()}</div>}
                     <div className={`min-w-0 max-w-[85%] space-y-1 sm:max-w-[75%] ${mine ? "text-right" : ""}`}>
-                      {!mine && <p className="px-1 text-xs text-muted-foreground">Learner {item.author_id.slice(0, 8)}</p>}
+                      {!mine && !grouped && <p className="px-1 text-xs font-medium text-muted-foreground">{label(item.author_id)}</p>}
                       <p className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-2xl px-3 py-2 text-left text-sm ${mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-muted text-foreground"}`}>{item.body}</p>
-                      <p className="px-1 text-[11px] text-muted-foreground">{mine ? "You · " : ""}{new Date(item.created_at).toLocaleString()}</p>
+                      <p className="px-1 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</p>
                     </div>
+                  </div>
                   </div>
                 );
               })}
@@ -834,9 +871,9 @@ export default function CollaborationWorkspace() {
             <form onSubmit={handleActionForm(() => props.onSendMessage(message).then((result) => {
               setMessage("");
               return result;
-            }), "Message sent")} className="flex shrink-0 items-end gap-2 border-t border-border p-3">
+            }), "Message sent")} className="flex shrink-0 items-end gap-2 border-t border-border bg-card p-2 sm:p-3">
               <button type="button" onClick={() => setView("files")} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted" aria-label="Shared files" title="Shared files"><Paperclip className="h-5 w-5" /></button>
-              <textarea className={`${fieldClass} min-w-0 resize-none rounded-2xl`} rows={1} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message your team..." aria-label="Message your team" required />
+              <textarea className={`${fieldClass} min-w-0 resize-none rounded-full`} rows={1} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message your team..." aria-label="Message your team" required />
               <button disabled={props.busy || !message.trim()} aria-label="Send message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
             </form>
           </div>
@@ -854,7 +891,7 @@ export default function CollaborationWorkspace() {
           <div className="space-y-2">
             {props.data.activity.map((item) => <div key={item.id} className="rounded-lg border border-border px-3 py-2 text-sm">
               <span className="font-semibold">{item.activity_type.replace(/_/g, " ")}</span>
-              <span className="ml-2 text-xs text-muted-foreground">{item.actor_id ? `Learner ${item.actor_id.slice(0, 8)}… · ` : ""}{new Date(item.created_at).toLocaleString()}</span>
+              <span className="ml-2 text-xs text-muted-foreground">{item.actor_id ? `${label(item.actor_id)} · ` : ""}{new Date(item.created_at).toLocaleString()}</span>
             </div>)}
             {!props.data.activity.length && <p className="text-sm text-muted-foreground">Project actions will appear here.</p>}
           </div>
