@@ -17,6 +17,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { z } from "zod";
+import { PoolSafetyActions, PoolSafetySettings, usePoolReporting } from "@/components/career/PoolSafety";
 
 interface PoolProfile {
   user_id: string;
@@ -57,8 +58,14 @@ const poolProfileSchema = z.object({
 });
 
 export default function Pool() {
+  const { user } = useAuth();
+  return <PoolPage key={user?.id ?? "anonymous"} />;
+}
+
+function PoolPage() {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
+  const reporting = usePoolReporting(user?.id);
   const [profiles, setProfiles] = useState<PoolProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string | null>(null);
@@ -80,6 +87,8 @@ export default function Pool() {
       .select("user_id,display_name,headline,bio,branches,looking_for,updated_at")
       .order("updated_at", { ascending: false });
     if (error) {
+      setProfiles([]);
+      setMyProfile(null);
       toast.error("Couldn't load the pool");
     } else {
       const list = (data as unknown as PoolProfile[]) || [];
@@ -202,6 +211,8 @@ export default function Pool() {
           <Users className="h-4 w-4 text-accent-blue" /> Open team workspaces
         </button>
 
+        {user && <PoolSafetySettings userId={user.id} reporting={reporting} onChanged={load} />}
+
         {/* Search */}
         <div className="relative mb-4">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -323,7 +334,7 @@ export default function Pool() {
                       );
                     })}
                   </div>
-
+                  {user && user.id !== p.user_id && <PoolSafetyActions userId={user.id} targetId={p.user_id} label={p.display_name} reporting={reporting} onChanged={load} />}
                 </motion.div>
               ))}
             </AnimatePresence>

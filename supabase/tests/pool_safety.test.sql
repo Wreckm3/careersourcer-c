@@ -1,0 +1,47 @@
+BEGIN;
+SELECT plan(23);
+INSERT INTO auth.users(id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+SELECT ('de000000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid,'00000000-0000-0000-0000-000000000000','authenticated','authenticated','pool-safety-' || n || '@example.test','',now(),'{}','{}',now(),now() FROM generate_series(101,112) n;
+INSERT INTO public.pool_profiles(user_id,display_name,branches)
+SELECT id,'Fixture ' || email,ARRAY['web-development'] FROM auth.users WHERE email LIKE 'pool-safety-%@example.test';
+SELECT ok(NOT has_table_privilege('anon','public.pool_blocks','SELECT'),'anon cannot read blocks');
+SELECT ok(NOT has_column_privilege('anon','public.pool_reports','reason','INSERT'),'anon cannot report');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_reports','status','UPDATE'),'learners cannot change report status');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_reports','status','INSERT'),'learners cannot set report status');
+SELECT ok(NOT has_table_privilege('authenticated','public.pool_reports','DELETE'),'learners cannot erase reports');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_moderation_settings','reporting_enabled','UPDATE'),'learners cannot enable intake');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_profiles','contact_link','SELECT'),'old contact restriction preserved');
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000101',true);
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$INSERT INTO public.pool_reports(reporter_id,target_id,reason) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000102','harassment')$$,'42501',NULL,'reporting disabled by default');
+SELECT throws_ok($$INSERT INTO public.pool_blocks(blocker_id,blocked_id,label) VALUES ('de000000-0000-4000-8000-000000000102','de000000-0000-4000-8000-000000000103','Other')$$,'42501',NULL,'cannot block as another user');
+SELECT throws_ok($$INSERT INTO public.pool_blocks(blocker_id,blocked_id,label) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000101','Self')$$,'42501',NULL,'cannot hide self');
+SELECT lives_ok($$INSERT INTO public.pool_blocks(blocker_id,blocked_id,label) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000102','Fixture')$$,'can hide visible learner');
+SELECT is((SELECT count(*) FROM public.pool_profiles WHERE user_id='de000000-0000-4000-8000-000000000102'),0::bigint,'blocked card invisible');
+SELECT is((SELECT count(*) FROM public.pool_profiles WHERE user_id='de000000-0000-4000-8000-000000000101'),1::bigint,'own card remains visible');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000102',true);
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*) FROM public.pool_profiles WHERE user_id='de000000-0000-4000-8000-000000000101'),0::bigint,'reverse discovery hidden');
+SELECT is((SELECT count(*) FROM public.pool_blocks),0::bigint,'target cannot inspect incoming block');
+WITH removed AS (DELETE FROM public.pool_blocks WHERE blocker_id='de000000-0000-4000-8000-000000000101' RETURNING blocked_id) SELECT is((SELECT count(*) FROM removed),0::bigint,'target cannot delete block');
+RESET ROLE;
+UPDATE public.pool_moderation_settings SET reporting_enabled=true WHERE id;
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000101',true);
+SET LOCAL ROLE authenticated;
+DELETE FROM public.pool_blocks WHERE blocked_id='de000000-0000-4000-8000-000000000102';
+SELECT is((SELECT count(*) FROM public.pool_profiles WHERE user_id='de000000-0000-4000-8000-000000000102'),1::bigint,'unhide restores visibility');
+SELECT throws_ok($$INSERT INTO public.pool_reports(reporter_id,target_id,reason) VALUES ('de000000-0000-4000-8000-000000000102','de000000-0000-4000-8000-000000000103','harassment')$$,'42501',NULL,'cannot impersonate reporter');
+SELECT lives_ok($$INSERT INTO public.pool_reports(reporter_id,target_id,reason) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000102','harassment')$$,'valid report accepted');
+SELECT throws_ok($$INSERT INTO public.pool_reports(reporter_id,target_id,reason) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000102','scam')$$,'23505',NULL,'duplicate open case rejected');
+INSERT INTO public.pool_reports(reporter_id,target_id,reason)
+SELECT 'de000000-0000-4000-8000-000000000101',('de000000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid,'other' FROM generate_series(103,111) n;
+SELECT throws_ok($$INSERT INTO public.pool_reports(reporter_id,target_id,reason) VALUES ('de000000-0000-4000-8000-000000000101','de000000-0000-4000-8000-000000000112','other')$$,'P0001','POOL_REPORT_DAILY_LIMIT','eleventh daily report rejected');
+SELECT is((SELECT count(*) FROM public.pool_reports),10::bigint,'reporter sees only own accepted cases');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000102',true);
+SET LOCAL ROLE authenticated;
+SELECT is((SELECT count(*) FROM public.pool_reports),0::bigint,'reported learner cannot read reports about them');
+RESET ROLE;
+SELECT * FROM finish();
+ROLLBACK;
