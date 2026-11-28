@@ -590,7 +590,7 @@ export default function AtlasWorkspace() {
                   key="atlas-context-panel"
                   className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
                   initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: 304, opacity: 1 }}
+                  animate={{ width: 336, opacity: 1 }}
                   exit={{ width: 0, opacity: 0 }}
                   transition={panelTransition}
                 >
