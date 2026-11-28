@@ -6,7 +6,6 @@ import {
   Search,
   Users,
   Sparkles,
-  ExternalLink,
   Plus,
   X,
   Pencil,
@@ -26,7 +25,6 @@ interface PoolProfile {
   bio: string | null;
   branches: string[];
   looking_for: string | null;
-  contact_link: string | null;
   updated_at: string;
 }
 
@@ -55,26 +53,8 @@ const poolProfileSchema = z.object({
   headline: optionalTrimmed(120),
   bio: optionalTrimmed(500),
   lookingFor: optionalTrimmed(200),
-  contactLink: optionalTrimmed(200).refine(
-    (value) => !value || value.includes("@") || /^https?:\/\/[\w.-]/i.test(value) || /^[\w.-]+\.[a-z]{2,}/i.test(value),
-    "Use an email address or a valid link"
-  ),
   branches: z.array(z.string()).min(1, "Pick at least one branch"),
 });
-
-function normalizeContactLink(contactLink: string | null) {
-  if (!contactLink) return null;
-  if (contactLink.includes("@") && !/^mailto:/i.test(contactLink)) return contactLink;
-  if (/^https?:\/\//i.test(contactLink)) return contactLink;
-  return `https://${contactLink}`;
-}
-
-function getContactHref(contactLink: string) {
-  if (contactLink.includes("@") && !/^https?:\/\//i.test(contactLink)) {
-    return `mailto:${encodeURIComponent(contactLink)}`;
-  }
-  return /^https?:\/\//i.test(contactLink) ? contactLink : `https://${contactLink}`;
-}
 
 export default function Pool() {
   const navigate = useNavigate();
@@ -97,7 +77,7 @@ export default function Pool() {
     setLoading(true);
     const { data, error } = await supabase
       .from("pool_profiles" as never)
-      .select("*")
+      .select("user_id,display_name,headline,bio,branches,looking_for,updated_at")
       .order("updated_at", { ascending: false });
     if (error) {
       toast.error("Couldn't load the pool");
@@ -163,7 +143,7 @@ export default function Pool() {
             <Users className="mx-auto mb-4 h-10 w-10 text-accent-blue" />
             <h1 className="text-3xl font-black tracking-tight text-foreground">Sign in to view the pool</h1>
             <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-              The Collaboration Pool is available to signed-in CareerSourcer learners so profiles stay protected by row-level security.
+              Sign in to browse the Collaboration Pool. Profiles are visible to other signed-in learners.
             </p>
             <button
               onClick={() => navigate("/auth?next=/pool")}
@@ -344,18 +324,6 @@ export default function Pool() {
                     })}
                   </div>
 
-                  {p.contact_link && (
-                    <a
-                      href={
-                        getContactHref(p.contact_link)
-                      }
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-blue hover:underline"
-                    >
-                      Reach out <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -392,12 +360,11 @@ function PoolForm({
   onSaved: () => void | Promise<void>;
 }) {
   const [displayName, setDisplayName] = useState(
-    existing?.display_name || user.email?.split("@")[0] || ""
+    existing?.display_name || ""
   );
   const [headline, setHeadline] = useState(existing?.headline || "");
   const [bio, setBio] = useState(existing?.bio || "");
   const [lookingFor, setLookingFor] = useState(existing?.looking_for || "");
-  const [contactLink, setContactLink] = useState(existing?.contact_link || "");
   const [branches, setBranches] = useState<string[]>(existing?.branches || []);
   const [saving, setSaving] = useState(false);
 
@@ -417,7 +384,6 @@ function PoolForm({
       headline,
       bio,
       lookingFor,
-      contactLink,
       branches: branches.filter((branch) => branchIds.has(branch)),
     });
     if (!parsed.success) {
@@ -433,7 +399,6 @@ function PoolForm({
         headline: parsed.data.headline,
         bio: parsed.data.bio,
         looking_for: parsed.data.lookingFor,
-        contact_link: normalizeContactLink(parsed.data.contactLink),
         branches: parsed.data.branches,
       } as never,
       { onConflict: "user_id" }
@@ -527,15 +492,7 @@ function PoolForm({
               className="w-full px-3 py-2 rounded-lg border border-border bg-input-background text-sm focus:outline-none focus:ring-2 focus:ring-accent-blue/40"
             />
           </Field>
-          <Field label="Contact" hint="Email, WhatsApp, Discord, or any link">
-            <input
-              value={contactLink}
-              onChange={(e) => setContactLink(e.target.value)}
-              maxLength={200}
-              placeholder="you@email.com or https://..."
-              className="w-full px-3 py-2 rounded-lg border border-border bg-input-background text-sm focus:outline-none focus:ring-2 focus:ring-accent-blue/40"
-            />
-          </Field>
+          <p className="text-sm text-muted-foreground">Other signed-in learners can see this profile. Use a nickname if you prefer. Do not include your email, phone number, social handles, home address or school in your profile. Direct contact links are disabled.</p>
 
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">

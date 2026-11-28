@@ -1,0 +1,36 @@
+BEGIN;
+SELECT plan(19);
+INSERT INTO auth.users(id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at) VALUES
+ ('de000000-0000-4000-8000-000000000081','00000000-0000-0000-0000-000000000000','authenticated','authenticated','privacy-one@example.test','',now(),'{}','{}',now(),now()),
+ ('de000000-0000-4000-8000-000000000082','00000000-0000-0000-0000-000000000000','authenticated','authenticated','privacy-two@example.test','',now(),'{}','{}',now(),now());
+INSERT INTO public.pool_profiles(user_id,display_name,branches,contact_link) VALUES ('de000000-0000-4000-8000-000000000082','Fixture',ARRAY['web-development'],'private@example.test');
+SELECT ok(NOT has_table_privilege('anon','public.privacy_requests','SELECT'),'anon cannot read requests');
+SELECT ok(NOT has_column_privilege('anon','public.privacy_requests','kind','INSERT'),'anon cannot submit');
+SELECT ok(NOT has_column_privilege('authenticated','public.privacy_requests','user_id','INSERT'),'cannot spoof ownership');
+SELECT ok(NOT has_column_privilege('authenticated','public.privacy_requests','status','INSERT'),'cannot spoof status');
+SELECT ok(NOT has_table_privilege('authenticated','public.privacy_requests','UPDATE'),'cannot edit status');
+SELECT ok(NOT has_table_privilege('authenticated','public.privacy_requests','DELETE'),'cannot delete case record');
+SELECT ok(NOT has_column_privilege('authenticated','public.privacy_request_settings','enabled','UPDATE'),'cannot enable intake');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_profiles','contact_link','SELECT'),'contacts not readable');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_profiles','contact_link','INSERT'),'contacts not insertable');
+SELECT ok(NOT has_column_privilege('authenticated','public.pool_profiles','contact_link','UPDATE'),'contacts not editable');
+SELECT ok(NOT has_column_privilege('anon','public.pool_profiles','display_name','SELECT'),'anonymous pool access revoked');
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000081',true);
+SET LOCAL ROLE authenticated;
+SELECT throws_ok($$insert into public.privacy_requests(kind) values ('access_export')$$,'42501',NULL,'intake disabled by default');
+RESET ROLE;
+UPDATE public.privacy_request_settings SET enabled=true WHERE id;
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$insert into public.privacy_requests(kind) values ('access_export')$$,'can submit own request after operator enables intake');
+SELECT throws_ok($$insert into public.privacy_requests(kind) values ('access_export')$$,'23505',NULL,'duplicate open request rejected');
+SELECT throws_ok($$insert into public.privacy_requests(kind) values ('not_a_kind')$$,'23514',NULL,'invalid kind rejected');
+SELECT is((select count(*) from public.privacy_requests),1::bigint,'one own request visible');
+SELECT lives_ok($$insert into public.pool_profiles(user_id,display_name,branches) values ('de000000-0000-4000-8000-000000000081','Own fixture',ARRAY['web-development']) on conflict(user_id) do update set display_name=excluded.display_name,branches=excluded.branches$$,'normal safe-column upsert succeeds');
+SELECT throws_ok($$select contact_link from public.pool_profiles$$,'42501',NULL,'direct contact query denied');
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000082',true);
+SET LOCAL ROLE authenticated;
+SELECT is((select count(*) from public.privacy_requests),0::bigint,'other learner cannot read request');
+RESET ROLE;
+SELECT * FROM finish();
+ROLLBACK;
