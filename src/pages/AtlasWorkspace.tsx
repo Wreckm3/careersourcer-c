@@ -318,23 +318,38 @@ export default function AtlasWorkspace() {
     sidebarPanelRef.current?.toggleAttribute("inert", focusMode);
   }, [focusMode]);
 
+  const studyFlowOpen = activePanel === "studyflow";
+
+  const returnToChat = useCallback(() => {
+    setActivePanel((panel) => panel === "studyflow" ? "learning" : panel);
+    setMobileDrawer(null);
+  }, []);
+
   const preparePrompt = useCallback((prompt: string) => {
+    returnToChat();
     setDraft(prompt);
     setError(null);
     setMobileDrawer(null);
     setComposerFocusKey((key) => key + 1);
-  }, []);
+  }, [returnToChat]);
 
   const openContextPanel = useCallback((panel: AtlasWorkspacePanel) => {
     setActivePanel(panel);
-    setContextOpen(true);
     setFocusMode(false);
+    if (panel === "studyflow") {
+      setMobileDrawer(null);
+      return;
+    }
+    setContextOpen(true);
     if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
       setMobileDrawer("context");
+    } else {
+      setMobileDrawer(null);
     }
   }, []);
 
   const handleNewConversation = useCallback(() => {
+    returnToChat();
     if (streaming) return;
     if (messages.length > 0) {
       setArchivedMessages((previous) => [...previous, ...messages].slice(-32));
@@ -345,7 +360,7 @@ export default function AtlasWorkspace() {
     setLastFailedPrompt(null);
     setMode("Adaptive");
     setMobileDrawer(null);
-  }, [messages, streaming]);
+  }, [messages, streaming, returnToChat]);
 
   const send = useCallback(async (input: string, retryPrompt?: string) => {
     const rawInput = retryPrompt ?? input;
@@ -424,19 +439,15 @@ export default function AtlasWorkspace() {
     />
   );
 
-  const contextPanel = (
-    <AtlasContextPanel
-      activePanel={activePanel}
-      branchTitle={branchData?.branch.title ?? null}
-      phaseTitle={phases.currentPhase ? phases.currentPhase.charAt(0).toUpperCase() + phases.currentPhase.slice(1) : null}
-      progressPercent={progressPercent}
-      currentMission={currentMission}
-      projects={toWorkspaceProject(storedProject)}
-      xp={phases.xp.total}
-      level={phases.level.level}
-      streak={progress.streakCurrent}
-      studyFlowContent={(
-        <>
+  const studyFlowWorkspace = (
+    <section aria-label="StudyFlow workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
+        <header className="border-b border-atlas-border pb-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas learning workspace</p>
+          <h1 className="mt-2 text-2xl font-semibold text-atlas-foreground sm:text-3xl">StudyFlow</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Set your direction, follow your roadmap, practise skills and review your progress.</p>
+        </header>
+        <div className="min-w-0 space-y-6 break-words">
           <AtlasStudyFlowPanel
             branchId={branchData?.branch.id ?? null}
             branchTitle={branchData?.branch.title ?? null}
@@ -459,9 +470,26 @@ export default function AtlasWorkspace() {
           {user && !atlasTierLoading && atlasTier === "elite" && branchData?.branch.id && (
             <AtlasOpportunityPanel key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} />
           )}
-        </>
-      )}
-      onSelectPanel={setActivePanel}
+        </div>
+      </div>
+    </section>
+  );
+
+  const contextPanel = (
+    <AtlasContextPanel
+      activePanel={activePanel}
+      branchTitle={branchData?.branch.title ?? null}
+      phaseTitle={phases.currentPhase ? phases.currentPhase.charAt(0).toUpperCase() + phases.currentPhase.slice(1) : null}
+      progressPercent={progressPercent}
+      currentMission={currentMission}
+      projects={toWorkspaceProject(storedProject)}
+      xp={phases.xp.total}
+      level={phases.level.level}
+      streak={progress.streakCurrent}
+      onSelectPanel={(panel) => {
+        if (panel === "studyflow") openContextPanel(panel);
+        else setActivePanel(panel);
+      }}
       onClose={() => {
         setContextOpen(false);
         setMobileDrawer(null);
@@ -503,12 +531,21 @@ export default function AtlasWorkspace() {
               </Button>
               <AtlasOrb state={orbState} size="compact" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-atlas-foreground">Atlas 3.0</p>
-                <p className="hidden truncate text-xs text-atlas-muted sm:block">Learn. Build. Become.</p>
+                <p className="truncate text-sm font-semibold text-atlas-foreground">{studyFlowOpen ? "StudyFlow" : "Atlas 3.0"}</p>
+                <p className="hidden truncate text-xs text-atlas-muted sm:block">{studyFlowOpen ? "Your personal learning workspace" : "Learn. Build. Become."}</p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-atlas-accent hover:bg-atlas-surface hover:text-atlas-foreground"
+                onClick={studyFlowOpen ? returnToChat : () => openContextPanel("studyflow")}
+              >
+                {studyFlowOpen ? "Atlas Chat" : "StudyFlow"}
+              </Button>
               <Button
                 type="button"
                 variant="ghost"
@@ -524,24 +561,26 @@ export default function AtlasWorkspace() {
                 <Focus />
                 <span className="hidden sm:inline">{focusMode ? "Exit focus" : "Focus"}</span>
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
-                onClick={() => {
-                  if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
-                    setMobileDrawer("context");
-                    return;
-                  }
-                  setContextOpen((open) => !open);
-                  setFocusMode(false);
-                }}
-                aria-label={contextOpen ? "Hide learning context" : "Show learning context"}
-                aria-pressed={contextOpen}
-              >
-                {contextOpen ? <PanelRightClose /> : <PanelRightOpen />}
-              </Button>
+              {!studyFlowOpen && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
+                  onClick={() => {
+                    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+                      setMobileDrawer("context");
+                      return;
+                    }
+                    setContextOpen((open) => !open);
+                    setFocusMode(false);
+                  }}
+                  aria-label={contextOpen ? "Hide learning context" : "Show learning context"}
+                  aria-pressed={contextOpen}
+                >
+                  {contextOpen ? <PanelRightClose /> : <PanelRightOpen />}
+                </Button>
+              )}
             </div>
           </header>
 
@@ -561,6 +600,8 @@ export default function AtlasWorkspace() {
                     </Button>
                   </div>
                 </div>
+              ) : studyFlowOpen ? (
+                studyFlowWorkspace
               ) : (
                 <AtlasConversation
                   messages={messages}
@@ -585,7 +626,7 @@ export default function AtlasWorkspace() {
             </section>
 
             <AnimatePresence initial={false}>
-              {!focusMode && contextOpen && (
+              {!studyFlowOpen && !focusMode && contextOpen && (
                 <motion.div
                   key="atlas-context-panel"
                   className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
