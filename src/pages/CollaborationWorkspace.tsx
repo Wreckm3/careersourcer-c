@@ -1,6 +1,6 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, Plus, Send, Users } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, Paperclip, RefreshCw, Send, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useProgress } from "@/hooks/useProgress";
@@ -103,10 +103,13 @@ export default function CollaborationWorkspace() {
 
   useEffect(() => {
     let active = true;
-    setTeamData(null);
-    setProjectData(null);
-    setProjectId("");
-    if (!teamId || !teamMembership) return () => { active = false; };
+    if (!user || !teamId || teamMembership?.user_id !== user.id) {
+      setTeamData(null);
+      setProjectData(null);
+      setProjectId("");
+      return () => { active = false; };
+    }
+    setTeamData((current) => current?.team.id === teamId ? current : null);
     void loadTeamWorkspace(teamId).then((data) => {
       if (!active) return;
       setTeamData(data);
@@ -117,12 +120,13 @@ export default function CollaborationWorkspace() {
       if (active) toast.error(`Could not load team workspace: ${errorText(error)}`);
     });
     return () => { active = false; };
-  }, [revision, teamId, teamMembership]);
+  }, [revision, teamId, teamMembership, user]);
 
   useEffect(() => {
     let active = true;
-    setProjectData(null);
-    if (!user || !teamId || !projectId || !teamMembership) return () => { active = false; };
+    const scope = { userId: user?.id ?? "", teamId, projectId };
+    setProjectData((current) => current && sameBriefScope(current.scope, scope) ? current : null);
+    if (!user || !teamId || !projectId || teamMembership?.user_id !== user.id) return () => { active = false; };
     void loadTeamProjectWorkspace(teamId, projectId, user.id).then((data) => {
       if (!active) return;
       setProjectData(data);
@@ -165,8 +169,8 @@ export default function CollaborationWorkspace() {
       void runAction(handler, success);
     };
 
-  const activeTeam = teamData?.team ?? null;
-  const project = teamData?.projects.find((item) => item.id === projectId) ?? null;
+  const activeTeam = user && teamData && teamData.team.id === teamId && teamMembership?.user_id === user.id ? teamData.team : null;
+  const project = activeTeam ? teamData?.projects.find((item) => item.id === projectId) ?? null : null;
   const manager = teamMembership?.role === "owner" || teamMembership?.role === "admin";
   const owner = teamMembership?.role === "owner";
   const currentUserId = user?.id ?? "";
@@ -241,13 +245,12 @@ export default function CollaborationWorkspace() {
   return (
     <main className="min-h-screen bg-background px-4 py-8 text-foreground sm:px-6">
       <div className="mx-auto max-w-7xl">
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <Link to="/pool" className="mb-3 inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
               <ArrowLeft className="h-4 w-4" /> Back to Collaboration Pool
             </Link>
-            <h1 className="text-3xl font-black tracking-tight">Team workspaces</h1>
-            <p className="mt-1 text-sm text-muted-foreground">Build together, keep responsibilities clear, and carry verified work into your own portfolio.</p>
+            <h1 className="text-2xl font-bold tracking-tight">Groups</h1>
           </div>
           <Link to="/atlas" className="rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:bg-muted">Open Atlas</Link>
         </div>
@@ -271,8 +274,9 @@ export default function CollaborationWorkspace() {
 
         <div className="grid items-start gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
           <aside className="space-y-5">
-            <section className={cardClass}>
-              <h2 className="mb-3 flex items-center gap-2 font-bold"><Plus className="h-4 w-4" /> Create a team</h2>
+            <details className={cardClass}>
+              <summary className="cursor-pointer font-semibold">+ Create group</summary>
+              <div className="mt-3">
               <form onSubmit={submitForm(async () => {
                 const id = await createTeam(teamName, teamDiscoverable);
                 setTeamName("");
@@ -285,9 +289,10 @@ export default function CollaborationWorkspace() {
                 </label>
                 <button disabled={busy} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Create team</button>
               </form>
-            </section>
+              </div>
+            </details>
             <section className={cardClass}>
-              <h2 className="mb-3 flex items-center gap-2 font-bold"><Users className="h-4 w-4" /> Your teams</h2>
+              <h2 className="mb-3 flex items-center gap-2 font-bold"><Users className="h-4 w-4" /> Your groups</h2>
               {!home?.memberships.length && <p className="text-sm text-muted-foreground">You are not in a team yet. Create one or request to join a discoverable team.</p>}
               <div className="space-y-2">
                 {home?.memberships.map((membership) => {
@@ -301,15 +306,14 @@ export default function CollaborationWorkspace() {
                 })}
               </div>
             </section>
-            <section className={cardClass}>
-              <h2 className="mb-3 font-bold">Discover teams</h2>
+            <details className={cardClass}>
+              <summary className="mb-3 cursor-pointer font-semibold">Discover groups</summary>
               <div className="space-y-3">
                 {home?.discoverableTeams.filter((team) => !home.memberships.some((member) => member.team_id === team.id)).map((team) => {
                   const pending = home.joinRequests.find((request) => request.team_id === team.id);
                   return (
                     <div key={team.id} className="rounded-xl border border-border p-3">
                       <p className="font-semibold">{team.name}</p>
-                      <p className="my-2 text-xs text-muted-foreground">A CareerSourcer learning team.</p>
                       {pending
                         ? <button disabled={busy} onClick={() => void withdrawRequest(pending.id)} className="text-xs font-semibold text-primary">Withdraw request</button>
                         : <button disabled={busy} onClick={() => void requestMembership(team)} className="text-xs font-semibold text-primary">Request to join</button>}
@@ -318,7 +322,7 @@ export default function CollaborationWorkspace() {
                 })}
                 {!home?.discoverableTeams.length && <p className="text-sm text-muted-foreground">No discoverable teams are available right now.</p>}
               </div>
-            </section>
+            </details>
           </aside>
 
           <div className="space-y-6">
@@ -329,13 +333,10 @@ export default function CollaborationWorkspace() {
               </section>
             ) : (
               <>
-                <section className={cardClass}>
-                  <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{teamMembership.role} workspace</p>
-                      <h2 className="mt-1 text-2xl font-bold">{activeTeam.name}</h2>
-                      <p className="mt-1 max-w-2xl text-sm text-muted-foreground">A shared place for projects, tasks, and learning.</p>
-                    </div>
+                <details key={teamId} className={cardClass}>
+                  <summary className="cursor-pointer font-semibold">{activeTeam.name} · {teamData?.members.length ?? 0} members <span className="ml-1 text-xs font-normal text-muted-foreground">· Group info</span></summary>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs capitalize text-muted-foreground">{teamMembership.role}</span>
                     <button disabled={busy} onClick={() => void runAction(async () => {
                       const { error } = await supabase.rpc("leave_team", { _team_id: teamId });
                       if (error) throw error;
@@ -433,30 +434,36 @@ export default function CollaborationWorkspace() {
                       ))}
                     </div>
                   </div>
-                </section>
+                </details>
 
                 <section className={cardClass}>
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-xl font-bold">Projects</h2>
-                      <p className="text-sm text-muted-foreground">Share objectives, milestones, tasks, resources and verified contributions.</p>
+                      <h2 className="text-sm font-semibold">Project chat</h2>
                     </div>
                     <select className={`${fieldClass} max-w-xs`} aria-label="Select team project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
                       <option value="">Select a project</option>
                       {teamData?.projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
                     </select>
                   </div>
-                  {manager && <form onSubmit={submitForm(async () => {
+                  {manager && <details className="mb-4 rounded-lg border border-border p-3" open={!teamData?.projects.length || undefined}>
+                    <summary className="cursor-pointer text-sm font-semibold">+ New project</summary>
+                    <form onSubmit={submitForm(async () => {
                     const id = await createTeamProject(teamId, projectDraft.name, projectDraft.description, projectDraft.objectives);
                     setProjectDraft({ name: "", description: "", objectives: "" });
                     setProjectId(id);
                   }, "Project created")} className="mb-5 grid gap-2 rounded-xl bg-muted/30 p-4 md:grid-cols-2">
                     <input className={fieldClass} placeholder="Project name" value={projectDraft.name} onChange={(event) => setProjectDraft({ ...projectDraft, name: event.target.value })} required />
-                    <input className={fieldClass} placeholder="Objectives" value={projectDraft.objectives} onChange={(event) => setProjectDraft({ ...projectDraft, objectives: event.target.value })} />
-                    <textarea className={`${fieldClass} md:col-span-2`} placeholder="Description" value={projectDraft.description} onChange={(event) => setProjectDraft({ ...projectDraft, description: event.target.value })} rows={2} />
+                    <details className="md:col-span-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Optional project details</summary>
+                      <div className="mt-2 grid gap-2">
+                        <input className={fieldClass} placeholder="Objectives (optional)" value={projectDraft.objectives} onChange={(event) => setProjectDraft({ ...projectDraft, objectives: event.target.value })} />
+                        <textarea className={fieldClass} placeholder="Description (optional)" value={projectDraft.description} onChange={(event) => setProjectDraft({ ...projectDraft, description: event.target.value })} rows={2} />
+                      </div>
+                    </details>
                     <button disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground md:col-span-2">Create project</button>
-                  </form>}
-                  {!project && <p className="text-sm text-muted-foreground">{teamData?.projects.length ? "Select a project to view its workspace." : "This team has no projects yet."}</p>}
+                  </form></details>}
+                  {!project && <p className="text-sm text-muted-foreground">{teamData?.projects.length ? "Choose a project to open its chat." : "Create a project to start a group conversation."}</p>}
                   {project && projectData && teamMembership?.user_id === currentUserId && sameBriefScope(projectData.scope, currentScope) && (
                     <ProjectWorkspaceView
                       key={`${currentUserId}:${teamId}:${project.id}`}
@@ -470,6 +477,7 @@ export default function CollaborationWorkspace() {
                       atlasAnswer={atlasAnswer && sameBriefScope(atlasAnswer.scope, currentScope) ? atlasAnswer.text : ""}
                       atlasLoading={atlasLoading}
                       onAtlasRecommendation={atlasRecommendation}
+                      onRefresh={() => setRevision((value) => value + 1)}
                       onAction={runAction}
                       onSendMessage={(body) => sendProjectMessage(project.id, body)}
                       onCreateTask={(input) => createProjectTask({ projectId: project.id, ...input })}
@@ -535,6 +543,7 @@ export default function CollaborationWorkspace() {
     atlasAnswer: string;
     atlasLoading: boolean;
     onAtlasRecommendation: (task: TeamProjectTask) => Promise<void>;
+    onRefresh: () => void;
     onAction: (action: () => Promise<unknown>, success: string) => Promise<boolean>;
     onSendMessage: (body: string) => Promise<unknown>;
     onCreateTask: (input: { title: string; description: string; assigneeId: string | null; dueAt: string | null; priority: TeamProjectTaskPriority }) => Promise<unknown>;
@@ -551,6 +560,14 @@ export default function CollaborationWorkspace() {
     onOpenAttachment: (resource: TeamProjectResource) => void;
   }) {
     const [message, setMessage] = useState("");
+    const [view, setView] = useState<"chat" | "tasks" | "files">("chat");
+    const chatScrollRef = useRef<HTMLDivElement>(null);
+    const lastMessageId = props.data.messages[props.data.messages.length - 1]?.id;
+    useEffect(() => {
+      if (view === "chat" && chatScrollRef.current) {
+        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+      }
+    }, [view, lastMessageId]);
     const [task, setTask] = useState<{ title: string; description: string; assigneeId: string; dueDate: string; priority: TeamProjectTaskPriority }>({ title: "", description: "", assigneeId: "", dueDate: "", priority: "normal" });
     const [milestone, setMilestone] = useState({ title: "", description: "", dueDate: "" });
     const [link, setLink] = useState({ title: "", description: "", url: "" });
@@ -564,16 +581,19 @@ export default function CollaborationWorkspace() {
       };
 
     return (
-      <div className="space-y-6">
-        <div className="rounded-xl border border-border p-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-bold">{props.project.name}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{props.project.description || "No description yet."}</p>
-              {props.project.objectives && <p className="mt-2 text-sm"><span className="font-semibold">Objectives:</span> {props.project.objectives}</p>}
+      <div className="min-w-0 space-y-4">
+        <div className="rounded-xl border border-border p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="break-words text-lg font-semibold">{props.project.name}</h3>
+              <p className="text-xs text-muted-foreground">{props.teamMembers.length} members · Private project chat</p>
             </div>
             <span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold capitalize text-primary">{props.project.status.replace("_", " ")}</span>
           </div>
+          <details className="mt-2">
+            <summary className="cursor-pointer text-xs text-muted-foreground">Project details</summary>
+            {props.project.description && <p className="mt-2 break-words text-sm text-muted-foreground">{props.project.description}</p>}
+            {props.project.objectives && <p className="mt-2 break-words text-sm"><span className="font-semibold">Objectives:</span> {props.project.objectives}</p>}
           {props.manager && <select className="mt-4 rounded-lg border border-border bg-background px-3 py-2 text-sm" aria-label="Project status" value={props.project.status} onChange={(event) => void props.onAction(() => props.onUpdateProject({
             projectId: props.project.id,
             name: props.project.name,
@@ -583,11 +603,21 @@ export default function CollaborationWorkspace() {
           }), "Project status updated")}>
             {["planning", "active", "on_hold", "completed", "archived"].map((status) => <option value={status} key={status}>{status.replace("_", " ")}</option>)}
           </select>}
+          </details>
         </div>
+        <nav aria-label="Project workspace" className="grid grid-cols-3 gap-1 rounded-xl bg-muted/40 p-1">
+          {(["chat", "tasks", "files"] as const).map((tab) => (
+            <button key={tab} type="button" aria-pressed={view === tab} onClick={() => setView(tab)} className={`rounded-lg px-2 py-2 text-sm font-semibold capitalize ${view === tab ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+              {tab}
+            </button>
+          ))}
+        </nav>
 
-        <section>
-          <h3 className="mb-3 font-bold">Tasks & responsibilities</h3>
-          {props.manager && <form onSubmit={handleActionForm(() => props.onCreateTask({
+        <section hidden={view !== "tasks"}>
+          <h3 className="mb-3 font-semibold">Tasks</h3>
+          {props.manager && <details className="mb-3 rounded-lg border border-border p-3">
+            <summary className="cursor-pointer text-sm font-semibold">+ Add task</summary>
+            <form onSubmit={handleActionForm(() => props.onCreateTask({
             title: task.title,
             description: task.description,
             assigneeId: task.assigneeId || null,
@@ -608,7 +638,7 @@ export default function CollaborationWorkspace() {
             </select>
             <textarea className={`${fieldClass} md:col-span-2`} placeholder="Task description" rows={2} value={task.description} onChange={(event) => setTask({ ...task, description: event.target.value })} />
             <button disabled={props.busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground md:col-span-2">Create task</button>
-          </form>}
+          </form></details>}
           <div className="space-y-3">
             {props.data.tasks.map((item) => {
               const isAssigned = item.assignee_id === props.userId;
@@ -629,8 +659,8 @@ export default function CollaborationWorkspace() {
                   {isAssigned && !props.data.contributions.some((contribution) =>
                     contribution.task_id === item.id && contribution.contributor_id === props.userId &&
                     (contribution.status === "pending" || contribution.status === "approved")) && (
-                    <div className="mt-4 rounded-lg bg-muted/30 p-3">
-                      <p className="mb-2 text-sm font-semibold">Submit your contribution for review</p>
+                    <details className="mt-3 rounded-lg bg-muted/30 p-3">
+                      <summary className="cursor-pointer text-sm font-semibold">Submit contribution</summary>
                       <form onSubmit={handleActionForm(() => props.onSubmitContribution({
                         taskId: item.id,
                         summary: ownDraft.summary,
@@ -648,7 +678,7 @@ export default function CollaborationWorkspace() {
                         </select>
                         <button disabled={props.busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Submit evidence</button>
                       </form>
-                    </div>
+                    </details>
                   )}
                   {isAssigned && <button disabled={props.atlasLoading} onClick={() => void props.onAtlasRecommendation(item)} className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-primary disabled:opacity-50">
                     {props.atlasLoading ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <MessageSquare className="h-4 w-4" />} Ask Atlas for a learning exercise
@@ -661,8 +691,9 @@ export default function CollaborationWorkspace() {
           {!!props.atlasAnswer && <div className="mt-3 whitespace-pre-wrap rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">{props.atlasAnswer}</div>}
         </section>
 
-        <section>
-          <h3 className="mb-3 font-bold">Milestones</h3>
+        <section hidden={view !== "tasks"}>
+          <details className="rounded-xl border border-border p-3">
+            <summary className="mb-3 cursor-pointer font-semibold">Milestones ({props.data.milestones.length})</summary>
           {props.manager && <form onSubmit={handleActionForm(() => props.onCreateMilestone({
             title: milestone.title,
             description: milestone.description,
@@ -694,10 +725,12 @@ export default function CollaborationWorkspace() {
             </div>)}
             {!props.data.milestones.length && <p className="text-sm text-muted-foreground">No milestones yet.</p>}
           </div>
+          </details>
         </section>
 
-        <section>
-          <h3 className="mb-3 font-bold">Verified contributions</h3>
+        <section hidden={view !== "tasks"}>
+          <details className="rounded-xl border border-border p-3">
+            <summary className="mb-3 cursor-pointer font-semibold">Contributions ({props.data.contributions.length})</summary>
           <div className="space-y-3">
             {props.data.contributions.map((item: TeamProjectContribution) => (
               <article key={item.id} className="rounded-xl border border-border p-4">
@@ -728,11 +761,14 @@ export default function CollaborationWorkspace() {
             ))}
             {!props.data.contributions.length && <p className="text-sm text-muted-foreground">Approved evidence can be added to an individual portfolio only with the contributor’s consent.</p>}
           </div>
+          </details>
         </section>
 
-        <section>
-          <h3 className="mb-3 font-bold">Resources & files</h3>
-          {props.manager && <form onSubmit={handleActionForm(() => props.onAddLink(link.title, link.description, link.url).then((result) => {
+        <section hidden={view !== "files"}>
+          <h3 className="mb-3 font-semibold">Shared files & links</h3>
+          {props.manager && <details className="mb-3 rounded-lg border border-border p-3">
+            <summary className="mb-2 cursor-pointer text-sm font-semibold">+ Share link</summary>
+            <form onSubmit={handleActionForm(() => props.onAddLink(link.title, link.description, link.url).then((result) => {
             setLink({ title: "", description: "", url: "" });
             return result;
           }), "Resource shared")} className="mb-3 grid gap-2 md:grid-cols-2">
@@ -740,13 +776,16 @@ export default function CollaborationWorkspace() {
             <input className={fieldClass} type="url" placeholder="https://…" value={link.url} onChange={(event) => setLink({ ...link, url: event.target.value })} required />
             <input className={`${fieldClass} md:col-span-2`} placeholder="Why this resource is useful" value={link.description} onChange={(event) => setLink({ ...link, description: event.target.value })} />
             <button disabled={props.busy} className="rounded-lg border border-border px-3 py-2 text-sm md:col-span-2">Share link</button>
-          </form>}
-          <form onSubmit={(event) => {
+          </form></details>}
+          <details className="mb-3 rounded-lg border border-border p-3">
+            <summary className="mb-2 cursor-pointer text-sm font-semibold">+ Upload file</summary>
+            <form onSubmit={(event) => {
             event.preventDefault();
             const form = event.currentTarget;
             const file = (form.elements.namedItem("team-file") as HTMLInputElement).files?.[0];
             if (!file) return toast.error("Choose a file to upload.");
-            void props.onAction(() => props.onUpload(file, attachment.title || file.name, attachment.description), "Attachment uploaded").then(() => {
+            void props.onAction(() => props.onUpload(file, attachment.title || file.name, attachment.description), "Attachment uploaded").then((success) => {
+              if (!success) return;
               setAttachment({ title: "", description: "" });
               form.reset();
             });
@@ -756,6 +795,7 @@ export default function CollaborationWorkspace() {
             <input className={`${fieldClass} md:col-span-2`} placeholder="Description" value={attachment.description} onChange={(event) => setAttachment({ ...attachment, description: event.target.value })} />
             <button disabled={props.busy} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm md:col-span-2"><FileUp className="h-4 w-4" /> Upload private attachment (10 MB max)</button>
           </form>
+          </details>
           <div className="space-y-2">
             {props.data.resources.map((resource) => (
               <div key={resource.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
@@ -769,29 +809,48 @@ export default function CollaborationWorkspace() {
           </div>
         </section>
 
-        <section>
-          <h3 className="mb-3 font-bold">Private team discussion</h3>
-          {import.meta.env.VITE_ATLAS_TEAM_BRIEF_ENABLED === "true" && (
-            <AtlasTeamBrief scope={props.data.scope} tasks={props.data.tasks} canUseDraft={!props.busy && !message.trim()} onUseDraft={(draft) => setMessage((current) => current.trim() ? current : draft)} />
-          )}
-          <form onSubmit={handleActionForm(() => props.onSendMessage(message).then((result) => {
-            setMessage("");
-            return result;
-          }), "Message sent")} className="mb-3 flex gap-2">
-            <textarea className={fieldClass} rows={2} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Share an update with this project team" required />
-            <button disabled={props.busy} aria-label="Send message" className="shrink-0 rounded-lg bg-primary px-3 text-primary-foreground"><Send className="h-4 w-4" /></button>
-          </form>
-          <div className="max-h-72 space-y-2 overflow-y-auto">
-            {props.data.messages.map((item) => <div key={item.id} className="rounded-lg bg-muted/30 p-3">
-              <p className="whitespace-pre-wrap text-sm">{item.body}</p>
-              <p className="mt-1 text-xs text-muted-foreground">Learner {item.author_id.slice(0, 8)}… · {new Date(item.created_at).toLocaleString()}</p>
-            </div>)}
-            {!props.data.messages.length && <p className="text-sm text-muted-foreground">Start a discussion with your team.</p>}
+        <section hidden={view !== "chat"} aria-label="Project group chat">
+          <div className="flex h-[clamp(320px,58dvh,680px)] min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
+              <span className="text-xs font-medium text-muted-foreground">Messages</span>
+              <button type="button" onClick={props.onRefresh} disabled={props.busy} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Refresh messages" title="Refresh messages"><RefreshCw className="h-4 w-4" /></button>
+            </div>
+            <div ref={chatScrollRef} role="log" aria-label="Messages" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-3 sm:p-4">
+              {props.data.messages.map((item) => {
+                const mine = item.author_id === props.userId;
+                return (
+                  <div key={item.id} className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
+                    {!mine && <div aria-hidden="true" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{item.author_id.slice(0, 2).toUpperCase()}</div>}
+                    <div className={`min-w-0 max-w-[85%] space-y-1 sm:max-w-[75%] ${mine ? "text-right" : ""}`}>
+                      {!mine && <p className="px-1 text-xs text-muted-foreground">Learner {item.author_id.slice(0, 8)}</p>}
+                      <p className={`whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-2xl px-3 py-2 text-left text-sm ${mine ? "rounded-br-sm bg-primary text-primary-foreground" : "rounded-bl-sm bg-muted text-foreground"}`}>{item.body}</p>
+                      <p className="px-1 text-[11px] text-muted-foreground">{mine ? "You · " : ""}{new Date(item.created_at).toLocaleString()}</p>
+                    </div>
+                  </div>
+                );
+              })}
+              {!props.data.messages.length && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground"><MessageSquare className="h-8 w-8" /><p className="text-sm font-medium">Start the conversation.</p><p className="text-xs">Share an idea or a project update.</p></div>}
+            </div>
+            <form onSubmit={handleActionForm(() => props.onSendMessage(message).then((result) => {
+              setMessage("");
+              return result;
+            }), "Message sent")} className="flex shrink-0 items-end gap-2 border-t border-border p-3">
+              <button type="button" onClick={() => setView("files")} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted" aria-label="Shared files" title="Shared files"><Paperclip className="h-5 w-5" /></button>
+              <textarea className={`${fieldClass} min-w-0 resize-none rounded-2xl`} rows={1} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message your team..." aria-label="Message your team" required />
+              <button disabled={props.busy || !message.trim()} aria-label="Send message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
+            </form>
           </div>
+          {import.meta.env.VITE_ATLAS_TEAM_BRIEF_ENABLED === "true" && (
+            <details className="mt-3 rounded-xl border border-border p-3">
+              <summary className="cursor-pointer text-sm font-semibold">Atlas team brief</summary>
+              <div className="mt-3"><AtlasTeamBrief scope={props.data.scope} tasks={props.data.tasks} canUseDraft={!props.busy && !message.trim()} onUseDraft={(draft) => setMessage((current) => current.trim() ? current : draft)} /></div>
+            </details>
+          )}
         </section>
 
-        <section>
-          <h3 className="mb-3 font-bold">Recent project activity</h3>
+        <section hidden={view !== "tasks"}>
+          <details className="rounded-xl border border-border p-3">
+            <summary className="mb-3 cursor-pointer font-semibold">Recent activity</summary>
           <div className="space-y-2">
             {props.data.activity.map((item) => <div key={item.id} className="rounded-lg border border-border px-3 py-2 text-sm">
               <span className="font-semibold">{item.activity_type.replace(/_/g, " ")}</span>
@@ -799,6 +858,7 @@ export default function CollaborationWorkspace() {
             </div>)}
             {!props.data.activity.length && <p className="text-sm text-muted-foreground">Project actions will appear here.</p>}
           </div>
+          </details>
         </section>
       </div>
     );
