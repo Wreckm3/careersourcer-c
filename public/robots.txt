@@ -8,4 +8,4 @@ Disallow: /pool
 Disallow: /session/
 Disallow: /.lovable/
 
-Sitemap: https://careersourcer.lovable.app/sitemap.xml
+Sitemap: https://www.careersourcer.co.ke/sitemap.xml

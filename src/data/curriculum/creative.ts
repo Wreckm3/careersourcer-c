@@ -4,7 +4,7 @@ export const creative: Category = {
   id: "creative",
   title: "Creative",
   emoji: "🎨",
-  description: "Design, edit, animate, shoot. Build a portfolio you can show.",
+  description: "Practise design, editing, animation, photography and music. Collect work you can share in a portfolio.",
   icon: "Palette",
   color: "hsl(var(--accent-purple))",
   branches: [
@@ -13,12 +13,12 @@ export const creative: Category = {
       title: "Graphic Design",
       emoji: "🎨",
       tagline: "Design logos, posters, social posts",
-      description: "Create designs people pay for using free tools like Canva and Figma.",
+      description: "Practise designing logos, posters and social posts with tools such as Canva and Figma.",
       searchKeywords: ["design", "graphic", "logo", "poster", "canva", "photoshop"],
       featured: true,
       projectArc: {
         projectName: "A 3-piece brand portfolio",
-        promise: "By the end of this branch you'll have a reference library, an eye for design rules, and 3 matching designs for a fake client — a real portfolio sample you can show anyone.",
+        promise: "Work towards a reference library and three matching designs for a fictional client. Label the finished portfolio sample as a practice project.",
         whatsNext: [
           "Design for a real friend, family member, or local business for free to build a testimonial",
           "Learn Figma to move from templates to fully custom layouts",
@@ -32,7 +32,7 @@ export const creative: Category = {
           mission: "Collect and break down 5 designs so you know exactly what 'good' looks like.",
           description: "Build your reference swipe file.",
           intro:
-            "Good design isn't talent — it's copying structure from things that already work. This video shows how pros look at layout, color, and spacing. You'll build a folder of references to steal from for the rest of this course.",
+            "Study how existing designs use layout, colour and spacing. Save references and write down what makes each one work. Use those principles in your own original work rather than copying another designer's artwork.",
           whyItMatters:
             "This swipe file becomes the raw material for everything else in this branch. You can't spot design principles or build your own posts without first collecting proof of what already works.",
           outcome: "A folder of 5 saved designs with notes on what makes each one work.",
@@ -45,7 +45,7 @@ export const creative: Category = {
           ],
           mistakes: [
             "Saving only designs in your favorite color, which narrows what you learn from.",
-            "Skipping the notes step — without writing why a design works, you won't remember later.",
+            "Skipping the notes. Write down why a layout works so you can apply the same principle later.",
           ],
           skills: ["Visual research", "Design analysis"],
           resources: [
@@ -64,7 +64,7 @@ export const creative: Category = {
           mission: "Identify alignment, contrast, repetition, hierarchy and white space in a real design.",
           description: "Learn the rules pros never break.",
           intro:
-            "Almost every design that looks 'professional' is just following 5 principles: alignment, contrast, repetition, hierarchy, white space. Once you can name them, you'll see them everywhere — and start using them on purpose.",
+            "Start with five useful design principles: alignment, contrast, repetition, hierarchy and white space. Look for them in your references and practise using them deliberately.",
           whyItMatters:
             "Now that you have a swipe file from Mission 1, this mission teaches you to read it properly — turning 'I like this' into 'here's exactly why this works,' which you'll need the moment you start designing your own post.",
           outcome: "One design from your swipe file labeled with the principles it uses.",
@@ -195,7 +195,7 @@ export const creative: Category = {
       title: "Video Editing",
       emoji: "🎬",
       tagline: "Edit videos people watch",
-      description: "Cut, trim and add effects with free tools like CapCut and DaVinci Resolve.",
+      description: "Learn to trim clips, arrange footage and add simple effects using editing software.",
       searchKeywords: ["video", "edit", "editing", "capcut", "davinci", "premiere", "youtube"],
       featured: true,
       projectArc: {
@@ -376,7 +376,7 @@ export const creative: Category = {
       title: "Blender & 3D Design",
       emoji: "🧊",
       tagline: "Create 3D art and models",
-      description: "Learn Blender, the free 3D tool used by pros and studios worldwide.",
+      description: "Use Blender to practise modelling, lighting and creating simple 3D scenes.",
       searchKeywords: ["blender", "3d", "modeling", "animation", "render", "sculpting"],
       featured: true,
       projectArc: {
@@ -557,7 +557,7 @@ export const creative: Category = {
       title: "Animation",
       emoji: "✨",
       tagline: "Bring drawings to life",
-      description: "Make 2D animations using free tools — no art-school degree needed.",
+      description: "Start with simple 2D animation exercises using free tools.",
       searchKeywords: ["animation", "animate", "cartoon", "motion", "2d"],
       featured: true,
       projectArc: {
@@ -736,7 +736,7 @@ export const creative: Category = {
       title: "Photography",
       emoji: "📸",
       tagline: "Shoot great photos",
-      description: "Take photos people want to look at — using a phone or any camera.",
+      description: "Practise composition and lighting with a phone or camera you already have.",
       searchKeywords: ["photo", "photography", "camera", "shoot", "picture"],
       featured: true,
       projectArc: {
@@ -915,7 +915,7 @@ export const creative: Category = {
       title: "Music Production",
       emoji: "🎵",
       tagline: "Make your own beats",
-      description: "Produce music in free tools like BandLab and GarageBand.",
+      description: "Make a short piece of music using tools such as BandLab or GarageBand.",
       searchKeywords: ["music", "beats", "produce", "song", "audio", "fl studio"],
       featured: true,
       projectArc: {

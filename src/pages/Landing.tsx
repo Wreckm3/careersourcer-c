@@ -6,11 +6,11 @@ import { useAuth } from "@/hooks/useAuth";
 import { useState, useEffect } from "react";
 
 const rotatingPhrases = [
-  "Build Your Direction.",
-  "Build Your Future.",
-  "Shape Your Career.",
-  "Find Your Path.",
-  "Easy Way to Grow.",
+  "Find your path.",
+  "Learn by doing.",
+  "Build your skills.",
+  "Make something.",
+  "Start where you are.",
 ];
 
 function useRotatingText(phrases: string[], interval = 3000) {
@@ -36,16 +36,16 @@ const sectionFade = (delay = 0) => ({
 });
 
 const steps = [
-  { icon: Compass, title: "Pick a Direction", desc: "Technology, Business, or Creative" },
-  { icon: BookOpen, title: "Learn -> Build", desc: "Short lessons with real challenges" },
-  { icon: BarChart3, title: "See Progress", desc: "Track growth, stay consistent" },
+  { icon: Compass, title: "Choose a subject", desc: "Try coding, business or creative work. No need to decide on a career yet." },
+  { icon: BookOpen, title: "Try a project", desc: "Follow a short lesson, then put it into practice with a hands-on task." },
+  { icon: BarChart3, title: "Keep learning", desc: "See what you have finished and choose what to tackle next." },
 ];
 
 const values = [
-  { icon: Target, text: "Practical, not academic" },
+  { icon: Target, text: "Learn through projects" },
   { icon: BookOpen, text: "Free to start" },
-  { icon: Zap, text: "No distractions" },
-  { icon: BarChart3, text: "Built for action" },
+  { icon: Zap, text: "Learn at your own pace" },
+  { icon: BarChart3, text: "Keep track of your work" },
 ];
 
 export default function Landing() {
@@ -107,7 +107,7 @@ export default function Landing() {
           </h1>
 
           <motion.p {...fadeUp(0.3)} className="text-muted-foreground text-base sm:text-lg max-w-md">
-            You don't need to have everything figured out. Start somewhere.
+            Try practical lessons in technology, business and creative skills. Build something you can show, even if you're starting from scratch.
           </motion.p>
 
           <motion.div {...fadeUp(0.5)} className="flex flex-col sm:flex-row gap-3 mt-2">
@@ -132,7 +132,7 @@ export default function Landing() {
               className="inline-flex items-center justify-center px-5 py-3.5 rounded-xl border border-primary/35 text-primary font-semibold text-base hover:bg-primary/10 transition-colors"
               whileTap={{ scale: 0.97 }}
             >
-              Explore Demo
+              Try the demo
             </motion.button>
           </motion.div>
         </motion.div>
@@ -176,7 +176,7 @@ export default function Landing() {
             className="text-2xl sm:text-3xl font-black tracking-tight text-center mb-12"
             {...sectionFade()}
           >
-            Why Career Sourcer?
+            Why CareerSourcer?
           </motion.h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-xl mx-auto">
             {values.map((v, i) => (
@@ -205,10 +205,10 @@ export default function Landing() {
             <Users className="w-6 h-6 text-accent-blue" />
           </div>
           <h2 className="text-2xl sm:text-3xl font-black tracking-tight mb-3">
-            Don't build alone.
+            Find people to build with.
           </h2>
           <p className="text-muted-foreground text-base max-w-lg mx-auto mb-6">
-            Game devs, app devs, freelancers, entrepreneurs - find people in your branch and start something together in the Collaboration Pool.
+            Working on a game, an app or a business idea? The Collaboration Pool is a place to meet other learners with similar interests and plan projects together.
           </p>
           <motion.button
             onClick={() => navigate("/pool")}
@@ -228,9 +228,9 @@ export default function Landing() {
           {...sectionFade()}
         >
           <h2 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-            You don't need to have everything figured out.
+            Start with something that interests you.
           </h2>
-          <p className="text-muted-foreground text-base">Just start somewhere.</p>
+          <p className="text-muted-foreground text-base">Try a free lesson and see whether the subject feels right for you.</p>
           <motion.button
             onClick={() => navigate(primaryDest)}
             className="group inline-flex items-center gap-2.5 px-10 py-4 rounded-xl bg-accent-blue text-primary-foreground font-semibold text-base mt-2"

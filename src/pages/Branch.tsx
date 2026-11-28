@@ -135,7 +135,7 @@ export default function Branch() {
               <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {starterComplete
                   ? "You’ve finished the five introductory sessions. Start personalized mentorship, explore your direction and shape a learning roadmap that fits you."
-                  : `${starterCompleted} of ${starterTotal} starter missions complete. These first builds are for exploring the field — not trying to learn all of it at once.`}
+                  : `${starterCompleted} of ${starterTotal} starter missions complete. Use these first projects to explore the field. You don't have to learn everything at once.`}
               </p>
               {starterComplete && (
                 <div className="mt-4 flex flex-wrap gap-2">

@@ -90,7 +90,7 @@ function mentorOpening(
   const parts = [greeting];
 
   if (daysAway >= 3) {
-    parts.push(`It's been ${daysAway} days — no drama, we'll make today small.`);
+    parts.push(`It's been ${daysAway} days since your last visit. We can start with a small task today.`);
   } else if (lastAchievement) {
     parts.push(`Last session you finished ${lastAchievement}.`);
   }
