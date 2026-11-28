@@ -52,7 +52,7 @@ export default function PathSelection() {
             What do you want to learn?
           </h1>
           <p className="text-muted-foreground text-base max-w-md mx-auto">
-            Three directions. Each one practical, free to start, built for action.
+            Explore technology, business or creative work. Pick a subject and try the first lessons for free.
           </p>
         </motion.div>
 
@@ -100,7 +100,7 @@ export default function PathSelection() {
                   </div>
                   <p className="text-muted-foreground text-sm mb-4 leading-relaxed">{cat.description}</p>
                   <p className="text-xs text-muted-foreground mb-5">
-                    {cat.branches.length} branches - {featuredCount} ready to learn
+                    {cat.branches.length} branches, {featuredCount} featured
                   </p>
                   <div className="flex items-center gap-2 text-sm font-semibold" style={{ color: cat.color }}>
                     Explore <ArrowRight className="w-4 h-4" />

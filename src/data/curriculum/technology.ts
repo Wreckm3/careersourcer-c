@@ -4,7 +4,7 @@ export const technology: Category = {
   id: "technology",
   title: "Technology",
   emoji: "💻",
-  description: "Build real things with code. Websites, games, apps, AI tools.",
+  description: "Learn to build websites, games, apps and other digital tools.",
   icon: "Monitor",
   color: "hsl(var(--accent-blue))",
   branches: [
@@ -13,7 +13,7 @@ export const technology: Category = {
       title: "Web Development",
       emoji: "💻",
       tagline: "Build your own websites",
-      description: "Make websites people can actually visit. Start with HTML and grow from there.",
+      description: "Start with a simple HTML page, then learn how to style it and add interaction.",
       searchKeywords: ["website", "web", "html", "css", "javascript", "frontend", "site"],
       featured: true,
       projectArc: {
@@ -32,21 +32,21 @@ export const technology: Category = {
           mission: "Pull apart 3 real websites to see the HTML, CSS and JavaScript inside them.",
           description: "Peek under the hood of real sites.",
           intro:
-            "Every website — YouTube, Safaricom, this one — is built from three things: HTML (structure), CSS (style), JavaScript (behaviour). You need nothing but a browser and a text editor to start building your own today.",
+            "Most modern web pages use HTML for structure, CSS for appearance and JavaScript for interaction. A text editor and browser are enough to build your first page.",
           whyItMatters:
             "You're about to build your own site, so you first need to see how real ones are put together. This mission trains your eye to spot structure, style and behaviour before you write a single line yourself.",
           outcome: "A short list of 3 design choices you want to copy in your own site.",
           videoUrl: yt("s0RI4IXKE_o"),
           challenge:
             "Open any 3 websites you use daily. Right-click → Inspect on each. Note one thing each does well in layout or design.",
-          builderTip: "Use Chrome DevTools (right-click → Inspect) — it's a free X-ray for any website.",
+          builderTip: "Right-click a page and choose Inspect in Chrome. DevTools lets you examine its HTML and CSS.",
           builderTips: [
             "Toggle 'Device Toolbar' in DevTools to see how sites adapt to phone screens.",
-            "Try editing text or colours live in the Elements panel — changes vanish on refresh, so it's a safe sandbox.",
+            "Try editing text or colours in the Elements panel. Refresh the page to undo your local changes.",
           ],
           mistakes: [
             "Only looking at design and ignoring the underlying HTML structure.",
-            "Getting overwhelmed by big sites — start with simple pages, not entire apps.",
+            "Trying to recreate a large site before learning the basics. Start with one simple page.",
           ],
           skills: ["Reading HTML structure", "Using browser DevTools"],
           resources: [
@@ -65,7 +65,7 @@ export const technology: Category = {
           mission: "Write and open a real HTML page about yourself in under 10 minutes.",
           description: "Write your first webpage.",
           intro:
-            "HTML is text with tags: <h1> for big titles, <p> for paragraphs. Save a file as index.html and any browser can open it — no install needed. That's the whole trick to getting started.",
+            "HTML uses tags such as <h1> for the main heading and <p> for a paragraph. Save your file as index.html and open it in a browser.",
           whyItMatters:
             "This is the foundation of the site you'll style, animate and publish over the next four missions. Everything you add later builds directly on top of this page.",
           outcome: "A working about-me.html page with a heading, paragraph and image.",
@@ -98,7 +98,7 @@ export const technology: Category = {
           mission: "Restyle your about-me page with colours, fonts and layout using CSS.",
           description: "Add colour, fonts and layout.",
           intro:
-            "CSS controls how HTML looks — colours, fonts, spacing. The same page can look totally different with a few CSS lines. Don't memorize properties, just tweak values and watch what changes.",
+            "CSS controls the appearance of a page, including colours, fonts and spacing. Change one property at a time and see what happens in the browser.",
           whyItMatters:
             "The plain page you built last mission works, but it doesn't look like 'you' yet. Styling it now turns a bare structure into something you'd be proud to share.",
           outcome: "Your about-me page redesigned with custom colours, fonts and spacing.",
@@ -132,7 +132,7 @@ export const technology: Category = {
           mission: "Add a button to your page that reacts when clicked using JavaScript.",
           description: "Make your page react to clicks.",
           intro:
-            "JavaScript makes pages do things — respond to clicks, update content, validate forms. Start tiny: one button, one action. That single win is enough to unlock the rest of JavaScript later.",
+            "JavaScript lets a page respond to clicks, update content and check form inputs. Start with a button that changes a line of text when you click it.",
           whyItMatters:
             "Your styled page looks great but is still static. Adding one working button proves you can make a page respond to people — the same skill behind every form, game and app feature.",
           outcome: "A page with a working button that greets you by name.",
@@ -201,7 +201,7 @@ export const technology: Category = {
       title: "Game Development",
       emoji: "🎮",
       tagline: "Build your own games",
-      description: "Make games people actually play. Start in your browser with no install.",
+      description: "Build a small playable game. You can start in your browser without installing a game engine.",
       searchKeywords: ["game", "games", "unity", "scratch", "play", "gaming", "indie"],
       featured: true,
       projectArc: {
@@ -382,7 +382,7 @@ export const technology: Category = {
       title: "App Development",
       emoji: "📱",
       tagline: "Build phone apps",
-      description: "Make apps for Android and iPhone using a single codebase.",
+      description: "Explore how to build apps for Android and iPhone from a shared codebase.",
       searchKeywords: ["app", "mobile", "phone", "android", "ios", "flutter", "react native"],
       featured: true,
       projectArc: {
@@ -562,7 +562,7 @@ export const technology: Category = {
       title: "AI & Automation",
       emoji: "🤖",
       tagline: "Use AI to do real work",
-      description: "Use ChatGPT, Claude and no-code AI tools to save time and build things.",
+      description: "Practise using AI tools to automate small tasks and check the quality of their output.",
       searchKeywords: ["ai", "chatgpt", "automation", "claude", "gpt", "artificial intelligence"],
       featured: true,
       projectArc: {
@@ -740,7 +740,7 @@ export const technology: Category = {
       title: "UI/UX Design",
       emoji: "🎨",
       tagline: "Design beautiful apps",
-      description: "Design how apps and websites look and feel using free tools like Figma.",
+      description: "Learn to design screens and user flows using tools such as Figma.",
       searchKeywords: ["ui", "ux", "design", "figma", "interface", "user experience"],
       featured: true,
       projectArc: {
@@ -920,7 +920,7 @@ export const technology: Category = {
       title: "Cybersecurity",
       emoji: "🔐",
       tagline: "Learn ethical hacking",
-      description: "Understand how systems get attacked — and how to protect them.",
+      description: "Learn how security weaknesses arise and how to protect systems you are authorised to test.",
       searchKeywords: ["security", "hacking", "cyber", "ethical", "hacker", "protect"],
       featured: true,
       projectArc: {

@@ -4,7 +4,7 @@ export const business: Category = {
   id: "business",
   title: "Business",
   emoji: "🚀",
-  description: "Earn online, build a brand, and turn skills into income.",
+  description: "Explore freelancing, marketing, running a business and managing money.",
   icon: "Briefcase",
   color: "hsl(var(--accent-emerald))",
   branches: [
@@ -13,7 +13,7 @@ export const business: Category = {
       title: "Freelancing",
       emoji: "🤝",
       tagline: "Get paid for skills you have",
-      description: "Land your first client and get paid online — even from Kenya.",
+      description: "Choose a service, practise pitching it and learn how to find potential clients in Kenya and online.",
       searchKeywords: ["freelance", "client", "money", "income", "fiverr", "upwork", "earn"],
       featured: true,
       projectArc: {
@@ -32,7 +32,7 @@ export const business: Category = {
           mission: "List and rank the skills you already have that someone would pay for.",
           description: "Spot the skill you can sell now.",
           intro:
-            "Freelancing means selling a skill directly to a client — no boss, no office. Kenyans freelance in writing, design, video editing, virtual assistance, coding. You don't need to be an expert, just useful to one person today.",
+            "Freelancers provide services to clients rather than working as employees. In Kenya, examples include writing, design, video editing and coding. Choose something you can deliver reliably, and be clear about what you can do.",
           whyItMatters:
             "This is the starting point of the whole branch — every gig, pitch and payment you build later depends on picking the right skill first. Get this right and everything after it gets easier.",
           outcome: "A ranked list of 3 skills you could sell this month.",
@@ -64,15 +64,15 @@ export const business: Category = {
           mission: "Commit to one skill and write your reason for picking it.",
           description: "Choose what to sell first.",
           intro:
-            "You don't need to be an expert — just slightly ahead of your client. Pick the skill with the smallest gap to bridge and where buyers already exist: writing, simple design, basic video editing, or data entry.",
+            "Choose a service you can deliver to a reasonable standard. Look for real customer needs in areas such as writing, simple design, video editing or data entry.",
           whyItMatters:
             "You listed 3 skills last mission — now you need one to actually build a business around. Committing here stops you from spreading thin across gigs that never get finished.",
           outcome: "One chosen starter skill with a written justification.",
           videoUrl: yt("153Q52YQdFg"),
           challenge: "Pick ONE skill from your list. Write 3 sentences about why you'd hire yourself for it.",
-          builderTip: "Search that skill + 'Fiverr' to see real gigs people already sell for it — proof buyers exist.",
+          builderTip: "Search for similar services on Fiverr. Listings show what sellers offer; reviews and recent orders, where visible, provide better clues about demand.",
           builderTips: [
-            "If two skills tie, pick the one with more competing gigs already — that proves demand.",
+            "If two skills seem equally promising, compare demand, competition, and the time you need to learn each one. More listings alone do not prove demand.",
             "Say the skill out loud as 'I help people with ___' — if it sounds awkward, it's the wrong pick.",
           ],
           mistakes: [
@@ -195,7 +195,7 @@ export const business: Category = {
       title: "Content Creation",
       emoji: "🎥",
       tagline: "Build an audience online",
-      description: "Make videos, posts and content that grow a real following.",
+      description: "Plan, make and review videos or posts for a particular audience.",
       searchKeywords: ["content", "youtube", "tiktok", "instagram", "creator", "audience", "social"],
       featured: true,
       projectArc: {
@@ -377,7 +377,7 @@ export const business: Category = {
       title: "Entrepreneurship",
       emoji: "🚀",
       tagline: "Start your first business",
-      description: "Turn a small idea into a real business — even with little money.",
+      description: "Test a small business idea before spending money on it.",
       searchKeywords: ["business", "startup", "founder", "entrepreneur", "company"],
       featured: true,
       projectArc: {
@@ -559,7 +559,7 @@ export const business: Category = {
       title: "Digital Marketing",
       emoji: "📈",
       tagline: "Get attention online",
-      description: "Learn how brands grow on Instagram, TikTok, Google and email.",
+      description: "Practise reaching customers through social media, search and email.",
       searchKeywords: ["marketing", "ads", "promotion", "sales", "growth", "seo"],
       featured: true,
       projectArc: {
@@ -741,7 +741,7 @@ export const business: Category = {
       title: "E-Commerce",
       emoji: "🛒",
       tagline: "Sell products online",
-      description: "Set up your own online shop and start selling.",
+      description: "Learn how to plan an online shop, choose products and work out basic costs.",
       searchKeywords: ["ecommerce", "shop", "store", "sell", "shopify", "online store"],
       featured: true,
       projectArc: {
@@ -923,7 +923,7 @@ export const business: Category = {
       title: "Personal Finance",
       emoji: "💰",
       tagline: "Manage your money well",
-      description: "Save, budget and invest from a teenager's pocket money up.",
+      description: "Learn to budget, save and understand basic investing concepts, whatever your starting income.",
       searchKeywords: ["finance", "money", "save", "budget", "invest", "savings"],
       featured: true,
       projectArc: {
