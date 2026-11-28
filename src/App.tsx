@@ -28,6 +28,7 @@ const CollaborationWorkspace = lazy(() => import("./pages/CollaborationWorkspace
 const Pricing = lazy(() => import("./pages/Pricing"));
 const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
+const LegalReview = lazy(() => import("./pages/LegalReview"));
 
 function RouteFallback() {
   return (
@@ -76,6 +77,12 @@ function ProductApp() {
 
 function AppShell() {
   const location = useLocation();
+  if (import.meta.env.DEV) {
+    const reviewPage = location.pathname === "/legal-review/privacy" ? "privacy"
+      : location.pathname === "/legal-review/terms" ? "terms"
+      : location.pathname === "/legal-review/payments" ? "payments" : null;
+    if (reviewPage) return <Suspense fallback={<RouteFallback />}><PageMeta title="Internal legal draft" /><LegalReview page={reviewPage} /></Suspense>;
+  }
   // `/demo` deliberately does not mount AuthProvider, ProgressProvider, SubscriptionProvider,
   // or any Supabase-backed surface. It is a fully local inspection route.
   if (location.pathname === "/demo") return <Suspense fallback={<RouteFallback />}><PageMeta title="Product Demo" description="A safe, local-only CareerSourcer product demo using fictional sample data." /><Demo /></Suspense>;
