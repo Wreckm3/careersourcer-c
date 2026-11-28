@@ -14,6 +14,24 @@ export type Database = {
   }
   public: {
     Tables: {
+      pool_moderation_settings: {
+        Row: { id: boolean; reporting_enabled: boolean }
+        Insert: { id?: boolean; reporting_enabled?: boolean }
+        Update: { id?: boolean; reporting_enabled?: boolean }
+        Relationships: []
+      }
+      pool_blocks: {
+        Row: { blocker_id: string; blocked_id: string; label: string; created_at: string }
+        Insert: { blocker_id: string; blocked_id: string; label: string; created_at?: string }
+        Update: { blocker_id?: string; blocked_id?: string; label?: string; created_at?: string }
+        Relationships: []
+      }
+      pool_reports: {
+        Row: { id: string; reporter_id: string; target_id: string; reason: string; status: string; created_at: string; updated_at: string }
+        Insert: { id?: string; reporter_id: string; target_id: string; reason: string; status?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; reporter_id?: string; target_id?: string; reason?: string; status?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
       privacy_request_settings: {
         Row: { id: boolean; enabled: boolean }
         Insert: { id?: boolean; enabled?: boolean }
