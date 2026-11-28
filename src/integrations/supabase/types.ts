@@ -14,6 +14,18 @@ export type Database = {
   }
   public: {
     Tables: {
+      privacy_request_settings: {
+        Row: { id: boolean; enabled: boolean }
+        Insert: { id?: boolean; enabled?: boolean }
+        Update: { id?: boolean; enabled?: boolean }
+        Relationships: []
+      }
+      privacy_requests: {
+        Row: { id: string; user_id: string; kind: string; status: string; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; kind: string; status?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; kind?: string; status?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
       team_invitations: {
         Row: {
           created_at: string

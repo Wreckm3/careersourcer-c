@@ -1,0 +1,26 @@
+# Privacy controls, phase 1
+
+This is a staged change, not a claim of legal compliance. No existing accounts, storage objects, team records, payment records, or memories are deleted by the migration. Do not apply to production before CI and the coordinated release review.
+
+## Deployment order
+
+1. Run CI on the proposed migration and frontend. Verify all pgTAP assertions, TypeScript, lint and build. Test the new Pool in a local/staging environment. The privacy panel is gated by `VITE_PRIVACY_REQUESTS_ENABLED=true` (default off); database intake is separately disabled by default. Neither gate should be enabled yet.
+2. Release the compatible frontend before revoking Pool column access in production. The old frontend uses `select('*')`, so it will fail to load after the migration. The new frontend omits the contact column in its reads and writes. Stale tabs can still fail and need a reload. Until the migration is applied the old direct API exposure remains; do not represent the frontend alone as a security fix.
+3. Review production schema/grants and all dependent clients, take a backup, then apply the tested migration through the existing migration process. Confirm the contact column is inaccessible to both authenticated and anonymous callers and safe-column profile CRUD works. Existing contact values are preserved only for restricted retention review. Check other free-text fields, external links in uploads, storage, team invitations and moderation separately; this migration is not a complete anti-abuse or PII filter.
+4. Keep privacy request intake closed until a named trained operator, verified privacy contact, secure delivery channel, monitoring and response process exist. Configure the UI flag only after the backend is present. Only an authorised operator should enable intake with `update public.privacy_request_settings set enabled=true where id;`. No paid services are required for this phase. Monitor the queue at least daily when enabled.
+
+## Operator workflow (restricted database access, not a public endpoint)
+
+- List pending case IDs, kinds and dates in the restricted operator interface/SQL session. Do not export the complete queue into a shared document. Confirm requester identity proportionately; never ask for passwords, access tokens, or payment PINs.
+- Review and set status to `processing`. Maintain a separate restricted case record for the reason, identity checks, decisions, deadlines and securely delivered response. The table is a minimal intake ledger, not an export store or a full case management tool. Do not put sensitive narratives or export content into the queue.
+- For access/export: inventory the requester's records across auth, profiles, progress, Atlas memory, StudyFlow/evidence, subscriptions, payment and provider records, uploads, shared teams and storage. Redact other people's information; deliver securely after identity verification. No cross-user bulk export.
+- For memory removal: review server memory, client caches, conversation history, evidence and provider retention separately. Stop/rescope pending writes, purge the relevant local cache and stored data, and verify that an old tab cannot restore the removed memory. Do not promise deletion across providers or backups until verified.
+- For account deletion: never use a blind `delete from auth.users`. The inspected schema has cascading payment records (M-Pesa and transactions), restrictive Stripe records and shared team-project FKs, plus storage ownership and token invalidation concerns. The new intake ledger also deliberately restricts user deletion until its disposition is decided. Decide financial retention and record anonymisation, shared work/ownership, active subscriptions, identity verification, outstanding cases, storage object removal through Storage APIs, session revocation and stale JWT handling. Design and test this with disposable fixtures before processing real accounts. Retain only lawfully required records. Supabase user deletion alone is not sufficient.
+- For corrections/restriction/objections: verify the requested scope and lawful obligations; document actions and outcome. Arrange a secure reply channel. Respect applicable statutory deadlines, and explain any lawful exceptions.
+- Only mark `completed` when the work and appropriate response are actually finished. `declined` requires a documented reason and notice; neither status is a substitute for a response. The UI shows up to 50 recent cases; open cases are deduplicated atomically per user and type.
+
+## Outstanding before launch
+
+Actual export, account deletion, memory clearing, withdrawal of optional consent, age assurance/guardian consent, collaboration reporting/blocking, retention and processor contracts, monitoring and operator response workflow remain unfinished. No public legal policy should claim these are automated. Assess the Kenya Data Protection Act and ODPC requirements with a qualified reviewer. The Pool still shares safe-column profiles among signed-in learners; nickname guidance is not an enforcement mechanism for personal details embedded in bios.
+
+References: https://supabase.com/docs/guides/database/postgres/column-level-security and https://supabase.com/docs/guides/auth/managing-user-data

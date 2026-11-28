@@ -10,6 +10,7 @@ import { CountUp } from "@/components/career/CountUp";
 import { Achievements } from "@/components/career/Achievements";
 import { ProjectUploads } from "@/components/career/ProjectUploads";
 import { AtlasChat } from "@/components/career/AtlasChat";
+import { PrivacyRequests } from "@/components/career/PrivacyRequests";
 import { buildPortfolio } from "@/lib/achievements";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -357,6 +358,7 @@ export default function Profile() {
             );
           })}
         </div>
+        {user && import.meta.env.VITE_PRIVACY_REQUESTS_ENABLED === "true" && <PrivacyRequests key={user.id} userId={user.id} />}
       </div>
       <AtlasChat />
     </div>
