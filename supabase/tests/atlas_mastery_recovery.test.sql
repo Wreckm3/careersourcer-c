@@ -4,6 +4,16 @@ INSERT INTO auth.users(id, instance_id, aud, role, email, encrypted_password, em
 VALUES
  ('de000000-0000-4000-8000-000000000031','00000000-0000-0000-0000-000000000000','authenticated','authenticated','mastery-one@example.test','',now(),'{}','{}',now(),now()),
  ('de000000-0000-4000-8000-000000000032','00000000-0000-0000-0000-000000000000','authenticated','authenticated','mastery-two@example.test','',now(),'{}','{}',now(),now());
+INSERT INTO public.atlas_studyflows
+  (user_id, branch_id, status, revision, active_roadmap)
+VALUES (
+  'de000000-0000-4000-8000-000000000031',
+  'web-development',
+  'active',
+  2,
+  '{"objectives":[]}'::jsonb
+);
+
 INSERT INTO public.atlas_studyflow_evidence(user_id, branch_id, roadmap_revision, item_id, evidence_text, created_at)
 SELECT 'de000000-0000-4000-8000-000000000031', 'web-development', 2, 'lesson-' || n, 'Practice evidence', now() - interval '1 day'
 FROM generate_series(1,20) AS n;
