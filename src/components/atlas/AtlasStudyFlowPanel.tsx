@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, CheckCircle2, Compass, Loader2, RotateCcw, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { deriveMastery } from "@/lib/atlas/masteryRecovery";
+import { deriveAdaptiveRecovery } from "@/lib/atlas/adaptiveRecovery";
 import { recommendStudyFlowPractice } from "@/lib/atlas/studyFlowLearning";
 import type { LearningAccess, LearningTrack } from "@/lib/atlas/learningEngine";
 import { AtlasLearningLab } from "./AtlasLearningLab";
@@ -18,6 +19,7 @@ import {
 interface AtlasStudyFlowPanelProps {
   learningTrack?: LearningTrack;
   learningAccess?: LearningAccess;
+  adaptiveRecoveryEnabled?: boolean;
   branchId: string | null;
   branchTitle: string | null;
   profile: AtlasStudyProfile;
@@ -47,6 +49,7 @@ function splitEvidenceByItem(evidence: AtlasStudyFlowEvidence[]) {
 export function AtlasStudyFlowPanel({
   learningTrack,
   learningAccess = "hidden",
+  adaptiveRecoveryEnabled = false,
   branchId,
   branchTitle,
   profile,
@@ -77,10 +80,14 @@ export function AtlasStudyFlowPanel({
       lesson,
     }))),
   ) ?? [];
-  const mastery = deriveMastery(lessons.map(({ lesson }) => lesson), flow?.revision ?? 0, evidence, assessments);
+  const adaptive = adaptiveRecoveryEnabled && !busy && !error && flow?.status === "active" && roadmap ? deriveAdaptiveRecovery({
+    branchId, roadmapBranchId: flow.branch_id, revision: flow.revision,
+    lessons: lessons.map(({ lesson }) => lesson), evidence, assessments,
+  }) : null;
+  const mastery = adaptive?.mastery ?? deriveMastery(lessons.map(({ lesson }) => lesson), flow?.revision ?? 0, evidence, assessments);
   const practiceRecommendation = !busy && !error && roadmap ? recommendStudyFlowPractice({
     branchId, roadmapBranchId: flow?.branch_id ?? null, revision: flow?.revision ?? 0,
-    track: learningTrack, access: learningAccess, lessons: lessons.map(({ lesson }) => lesson),
+    track: learningTrack, access: learningAccess, adaptive: Boolean(adaptive), lessons: lessons.map(({ lesson }) => lesson),
     evidence, assessments,
   }) : null;
   const assessedLessonIds = mastery.met;
@@ -285,6 +292,16 @@ export function AtlasStudyFlowPanel({
               <span>More practice: {mastery.entries.filter((entry) => entry.status === "needs_practice" || entry.status === "developing").length}</span>
               <span>Prerequisites pending: {mastery.blocked.length}</span>
             </div>
+            {adaptive?.focus && mastery.next && (
+              <div className="space-y-1 rounded-md border border-atlas-border bg-atlas-background/50 p-3 text-xs leading-5 text-atlas-muted">
+                <p className="font-semibold uppercase tracking-wide text-atlas-accent">Adaptive focus</p>
+                <p className="text-sm font-semibold text-atlas-foreground">{mastery.next.lesson.title}</p>
+                {adaptive.focus.neededBy > 0 && <p>Required by {adaptive.focus.neededBy} other unfinished {adaptive.focus.neededBy === 1 ? "lesson" : "lessons"} with pending prerequisites. Other prerequisites may still need work.</p>}
+                {adaptive.focus.sharedGaps.length > 0 && <div><p className="font-medium text-atlas-foreground">Matching gaps in current feedback</p><ul className="list-disc space-y-1 pl-4">{adaptive.focus.sharedGaps.map(gap => <li key={gap.text}>{gap.text} ({gap.lessons} lessons)</li>)}</ul></div>}
+                <p>{mastery.next.status === "awaiting_assessment" ? "Your latest submission needs assessment. Request one only when you are ready." : mastery.next.assessment ? "Use the saved corrective guidance below, practise and submit a fresh attempt." : "Start with the existing lesson exercise and its completion criteria."}</p>
+                <p>Based on the latest saved Atlas feedback and roadmap prerequisites. This is guidance, not independent review or a history of repeated failures.</p>
+              </div>
+            )}
             {mastery.next?.assessment && (
               <div className="space-y-1 rounded-md border border-atlas-border p-2 text-xs text-atlas-muted">
                 <p className="font-semibold text-atlas-foreground">Recover: {mastery.next.lesson.title}</p>
