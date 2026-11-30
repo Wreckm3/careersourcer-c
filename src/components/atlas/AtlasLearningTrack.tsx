@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { Link } from "react-router-dom";
 import { visibleLearningModules, type LearningTrack, type LearningAccess } from "@/lib/atlas/learningEngine";
 
@@ -10,7 +10,7 @@ export function AtlasLearningTrack({ track, access }: { track: LearningTrack; ac
   return (
     <section aria-label={`${track.title} learning pilot`} className="space-y-4 rounded-xl border border-atlas-border bg-atlas-surface/50 p-4 sm:p-5">
       <header>
-        <p className="text-xs font-medium uppercase tracking-wide text-atlas-accent">Learning engine · {track.title} pilot</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-atlas-accent">Learning engine Â· {track.title} pilot</p>
         <h2 className="mt-1 text-lg font-semibold text-atlas-foreground">From discovery to independent practice</h2>
         <p className="mt-2 text-sm leading-6 text-atlas-muted">Read, build and test at your own pace. These authored practice modules use no Atlas AI credits. They supplement your StudyFlow and do not automatically award mastery or change your roadmap.</p>
         <p className="mt-2 text-xs text-atlas-muted">{track.equipmentGuidance}</p>
@@ -22,7 +22,7 @@ export function AtlasLearningTrack({ track, access }: { track: LearningTrack; ac
         </select>
       </label>
       <article key={lesson.id} className="min-w-0 space-y-4 text-sm leading-6 text-atlas-muted">
-        <div><h3 className="text-base font-semibold text-atlas-foreground">{lesson.title}</h3><p>About {lesson.minutes} minutes · estimate, not a deadline</p><p className="mt-1 text-xs">Skills: {entry.skills.map(skill => skill.replaceAll("-", " ")).join(" · ")}</p>{entry.prerequisites.length > 0 && <p className="mt-1 text-xs">Recommended prior practice: {entry.prerequisites.map(id => track.modules.find(module => module.lesson.id === id)?.lesson.title ?? id).join("; ")}</p>}</div>
+        <div><h3 className="text-base font-semibold text-atlas-foreground">{lesson.title}</h3><p>About {lesson.minutes} minutes Â· estimate, not a deadline</p><p className="mt-1 text-xs">Skills: {entry.skills.map(skill => skill.replace(/-/g, " ")).join(" Â· ")}</p>{entry.prerequisites.length > 0 && <p className="mt-1 text-xs">Recommended prior practice: {entry.prerequisites.map(id => track.modules.find(module => module.lesson.id === id)?.lesson.title ?? id).join("; ")}</p>}</div>
         <div><h4 className="font-semibold text-atlas-foreground">Learning objectives</h4><ul className="list-disc space-y-1 pl-5">{lesson.objectives.map(item => <li key={item}>{item}</li>)}</ul></div>
         <div className="space-y-2"><h4 className="font-semibold text-atlas-foreground">Learn the concept</h4>{lesson.teaching.map(paragraph => <p key={paragraph}>{paragraph}</p>)}</div>
         <div><h4 className="font-semibold text-atlas-foreground">Worked example</h4>{entry.exampleKind === "code" ? <pre className="mt-2 max-w-full overflow-x-auto rounded-md border border-atlas-border bg-atlas-background p-3 text-xs text-atlas-foreground"><code>{lesson.example}</code></pre> : <p className="mt-2 whitespace-pre-wrap break-words rounded-md border border-atlas-border bg-atlas-background p-3">{lesson.example}</p>}</div>
@@ -38,3 +38,4 @@ export function AtlasLearningTrack({ track, access }: { track: LearningTrack; ac
     </section>
   );
 }
+
