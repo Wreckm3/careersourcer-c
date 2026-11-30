@@ -41,8 +41,9 @@ import {
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
-import { AtlasWebLearningPilot } from "@/components/atlas/AtlasWebLearningPilot";
-import { webPilotAccess } from "@/lib/atlas/webLearningPilot";
+import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
+import { learningRegistry } from "@/lib/atlas/learningTracks";
+import { resolveLearningAccess } from "@/lib/atlas/learningEngine";
 
 const MODE_PREFIXES: Record<AtlasResponseMode, (input: string) => string> = {
   Adaptive: (input) => input,
@@ -441,7 +442,8 @@ export default function AtlasWorkspace() {
     />
   );
 
-  const learningPilotAccess = webPilotAccess({
+  const learningTrack = learningRegistry.get(branchData?.branch.id ?? null);
+  const learningPilotAccess = resolveLearningAccess(learningTrack, {
     enabled: import.meta.env.VITE_ATLAS_LEARNING_PILOT_ENABLED === "true",
     branchId: branchData?.branch.id ?? null,
     starterIds: branchData?.branch.lessons.slice(0, 5).map(lesson => lesson.id) ?? [],
@@ -460,8 +462,8 @@ export default function AtlasWorkspace() {
           <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Set your direction, follow your roadmap, practise skills and review your progress.</p>
         </header>
         <div className="min-w-0 space-y-6 break-words">
-          {user && learningPilotAccess !== "hidden" && (
-            <AtlasWebLearningPilot key={`${user.id}:${learningPilotAccess}`} access={learningPilotAccess} />
+          {user && learningTrack && learningPilotAccess !== "hidden" && (
+            <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
           )}
           <AtlasStudyFlowPanel
             branchId={branchData?.branch.id ?? null}

@@ -1,0 +1,17 @@
+# Atlas universal learning architecture (pilot)
+
+Base: `29a15f63f2d16a63eadb113fc3099c452829838e` (merged Web Development pilot). Scope: refactor the authored-learning UI and content registry, not billing, AI generation, live age eligibility, mastery decisions or stored progress. The six Web Development lessons remain byte-for-byte unchanged. The five existing free discovery sessions and KSh 99/299/499 prices are unchanged. No migration or paid request.
+
+`learningEngine.ts` defines a branch-independent module, track, rubric descriptor, validated registry and presentation access helper. `learningTracks.ts` registers the web track version 1 with explicit canonical starter IDs, skills, earlier-module prerequisites, example formats, and criterion IDs. The UI uses one generic renderer, including code and plain-text examples, track-specific equipment notes and descriptive skill/practice metadata. A synthetic design track exercises the same registry and gate in tests; it is not published. Unknown branches never inherit Web Development content. Other branches continue with existing StudyFlow.
+
+Keep `VITE_ATLAS_LEARNING_PILOT_ENABLED` off in production. Even when enabled, the guard is only a presentation gate for bundled content and client-reported progress. It is not a secure subscription entitlement or proof of learning. A future authenticated server delivery system must verify expiry, ownership, branch-specific discovery eligibility, founder semantics and account eligibility. Do not market the static pilot as secure premium content. No new runtime network calls.
+
+## Authoring another branch
+
+Create the branch's authored module list using `LearningModule`, and register a `LearningTrack` with its exact existing branch ID and five starter session IDs. Supply the version, appropriate equipment guidance, one or more lessons, explicit skill IDs, earlier-module prerequisites, code or text example format, and a stable criterion ID for each self-check. Validate the track and add branch-specific tests for the actual discovery IDs, accuracy, device constraints, outcomes and rubric. Do not reuse programming skills as generic assessments for other branches. Code-free tracks can use worked text examples such as budgets, compositions and scripts; actual subject matter must be independently reviewed. The pilot supports text and code, not rich simulations or automatic device adaptation.
+
+Skills and prerequisite metadata are informational; reading a module does not unlock or certify mastery. A module-to-StudyFlow mapping must be designed and reviewed before evidence is linked to authoritative decisions. Version rubric changes rather than silently changing the meaning of saved criterion IDs. No readiness score or earnings promise. Assessment integration, secure content delivery, personalized selection, branch coverage and opportunity readiness remain separate work.
+
+## Verification
+
+CI runs old web pilot tests and new registry tests alongside existing database and app validation. Preview browser checks: feature flag off, authenticated eligible free/paid sandbox users, exact five-session IDs, incomplete discovery, unknown branch, branch switch, account switch, downgrade, narrow layout, keyboard operation and code/text rendering. No real payment or model call. Review Web Development with a qualified educator and developer before enabling or extending it. The local fixture tests are not a browser or hosted authorization test.
