@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { matchesStudyFlowSnapshotScope } from "./studyFlowScope";
 import {
   atlasStudyProfileSchema,
   atlasStudyFlowAssessmentSchema,
@@ -83,12 +84,21 @@ export function parseAtlasStudyFlowRecord(value: unknown): AtlasStudyFlowRecord 
 }
 
 export async function loadAtlasStudyFlow(userId: string, branchId: string) {
+  const ensureAccount = async () => {
+    const { data, error } = await supabase.auth.getSession();
+    if (error || data.session?.user.id !== userId) throw new Error("StudyFlow account changed. Reload your workspace.");
+  };
+  await ensureAccount();
   const [profileResult, flowResult] = await Promise.all([
     supabase.from("atlas_study_profiles").select("profile").eq("user_id", userId).maybeSingle(),
     supabase.from("atlas_studyflows").select("*").eq("user_id", userId).eq("branch_id", branchId).maybeSingle(),
   ]);
   if (profileResult.error || flowResult.error) {
     throw profileResult.error ?? flowResult.error;
+  }
+  await ensureAccount();
+  if (flowResult.data && (flowResult.data.user_id !== userId || flowResult.data.branch_id !== branchId)) {
+    throw new Error("Saved StudyFlow scope is invalid.");
   }
   const flow = parseAtlasStudyFlowRecord(flowResult.data);
   if (flowResult.data && !flow) throw new Error("Saved StudyFlow data is invalid.");
@@ -98,11 +108,12 @@ export async function loadAtlasStudyFlow(userId: string, branchId: string) {
     const result = await supabase.rpc("atlas_studyflow_mastery_snapshot", { _branch_id: branchId, _revision: flow.revision });
     if (result.error) throw result.error;
     const data = result.data as unknown as typeof snapshot;
-    if (!data || !Array.isArray(data.evidence) || !Array.isArray(data.assessments)) {
+    if (!matchesStudyFlowSnapshotScope(data, userId, branchId, flow.revision)) {
       throw new Error("Saved mastery data is invalid.");
     }
     snapshot = data;
   }
+  await ensureAccount();
   return {
     profile: parseAtlasStudyProfile(profileResult.data?.profile),
     flow,
