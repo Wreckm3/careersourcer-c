@@ -42,6 +42,8 @@ import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
 import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
+import { AtlasCurriculumMastery } from "@/components/atlas/AtlasCurriculumMastery";
+import { canShowCurriculumMastery } from "@/lib/atlas/curriculumMastery";
 import { learningRegistry } from "@/lib/atlas/learningTracks";
 import { resolveLearningAccess } from "@/lib/atlas/learningEngine";
 
@@ -464,6 +466,13 @@ export default function AtlasWorkspace() {
         <div className="min-w-0 space-y-6 break-words">
           {user && learningTrack && learningPilotAccess !== "hidden" && (
             <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
+          )}
+          {user && learningTrack && canShowCurriculumMastery({
+            enabled: import.meta.env.VITE_ATLAS_LEARNING_PILOT_ENABLED === "true" && import.meta.env.VITE_ATLAS_CURRICULUM_MASTERY_ENABLED === "true",
+            access: learningPilotAccess, userId: user.id, branchId: branchData?.branch.id ?? null,
+            track: learningTrack, busy: studyFlowBusy || studyFlowLoading || streaming, error: studyFlowError,
+          }) && (
+            <AtlasCurriculumMastery key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${studyFlow?.revision ?? 0}`} userId={user.id} track={learningTrack} />
           )}
           <AtlasStudyFlowPanel
             learningTrack={learningTrack}

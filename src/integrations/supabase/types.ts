@@ -14,6 +14,12 @@ export type Database = {
   }
   public: {
     Tables: {
+      atlas_curriculum_modules: {
+        Row: { branch_id: string; track_version: number; module_id: string; rubric: Json; prerequisites: string[]; review_ref: string }
+        Insert: { branch_id: string; track_version: number; module_id: string; rubric: Json; prerequisites?: string[]; review_ref: string }
+        Update: { branch_id?: string; track_version?: number; module_id?: string; rubric?: Json; prerequisites?: string[]; review_ref?: string }
+        Relationships: []
+      }
       collaboration_usernames: {
         Row: { user_id: string; username: string }
         Insert: { user_id: string; username: string }
@@ -1059,6 +1065,10 @@ export type Database = {
       atlas_approve_studyflow_proposal: {
         Args: { _branch_id: string }
         Returns: Database["public"]["Tables"]["atlas_studyflows"]["Row"]
+      }
+      atlas_curriculum_mastery_snapshot: {
+        Args: { _branch_id: string; _track_version: number }
+        Returns: { module_id: string; demonstrated: boolean; prerequisites_met: boolean; mastered: boolean }[]
       }
       atlas_studyflow_mastery_snapshot: {
         Args: { _branch_id: string; _revision: number }
