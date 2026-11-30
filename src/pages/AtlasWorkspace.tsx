@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Focus, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -46,6 +46,7 @@ import { AtlasCurriculumMastery } from "@/components/atlas/AtlasCurriculumMaster
 import { canShowCurriculumMastery } from "@/lib/atlas/curriculumMastery";
 import { learningRegistry } from "@/lib/atlas/learningTracks";
 import { resolveLearningAccess } from "@/lib/atlas/learningEngine";
+import { canRenderStudyFlow, createStudyFlowScopeGuard, studyFlowScope } from "@/lib/atlas/studyFlowScope";
 
 const MODE_PREFIXES: Record<AtlasResponseMode, (input: string) => string> = {
   Adaptive: (input) => input,
@@ -101,7 +102,7 @@ export default function AtlasWorkspace() {
   const [celebrationKey, setCelebrationKey] = useState<number | null>(null);
   const [studyProfile, setStudyProfile] = useState<AtlasStudyProfile>(emptyAtlasStudyProfile);
   const [studyFlow, setStudyFlow] = useState<AtlasStudyFlowRecord | null>(null);
-  const [studyFlowScope, setStudyFlowScope] = useState<string | null>(null);
+  const [studyFlowScopeKey, setStudyFlowScope] = useState<string | null>(null);
   const [studyEvidence, setStudyEvidence] = useState<AtlasStudyFlowEvidence[]>([]);
   const [studyAssessments, setStudyAssessments] = useState<AtlasStudyFlowAssessmentRecord[]>([]);
   const [studyFlowLoading, setStudyFlowLoading] = useState(false);
@@ -143,143 +144,123 @@ export default function AtlasWorkspace() {
   const currentMission = nextLesson
     ? { title: nextLesson.lesson.title, duration: nextLesson.lesson.duration }
     : null;
-  const refreshStudyFlow = useCallback(async () => {
-    if (!user || !progress.selectedPath) {
-      setStudyProfile(emptyAtlasStudyProfile);
-      setStudyFlow(null);
-      setStudyEvidence([]);
-      setStudyAssessments([]);
-      setStudyFlowScope(null);
-      return;
-    }
-    const saved = await loadAtlasStudyFlow(user.id, progress.selectedPath);
+  const currentStudyFlowScope = studyFlowScope(user?.id, progress.selectedPath, authLoading);
+  const studyFlowUserId = user?.id;
+  const studyFlowBranchId = progress.selectedPath;
+  const scopeGuard = useMemo(createStudyFlowScopeGuard, []);
+  const [studyFlowRetry, setStudyFlowRetry] = useState(0);
+  const studyFlowReady = canRenderStudyFlow(currentStudyFlowScope, studyFlowScopeKey, studyFlowLoading);
+
+  // Invalidate asynchronous operations at commit, before the new scope paints.
+  useLayoutEffect(() => {
+    scopeGuard.activate(currentStudyFlowScope);
+    setStudyFlowScope(null);
+    setStudyFlowBusy(false);
+    setStudyFlowError(null);
+    setStudyFlowLoading(Boolean(currentStudyFlowScope));
+    return () => scopeGuard.activate(null);
+  }, [currentStudyFlowScope, scopeGuard]);
+
+  const refreshStudyFlow = useCallback(async (current: () => boolean) => {
+    if (!current() || !studyFlowUserId || !studyFlowBranchId) return;
+    const saved = await loadAtlasStudyFlow(studyFlowUserId, studyFlowBranchId);
+    if (!current()) return;
     setStudyProfile(saved.profile);
     setStudyFlow(saved.flow);
     setStudyEvidence(saved.evidence);
     setStudyAssessments(saved.assessments);
-    setStudyFlowScope(JSON.stringify([user.id, progress.selectedPath]));
-  }, [progress.selectedPath, user]);
+    setStudyFlowScope(currentStudyFlowScope);
+  }, [currentStudyFlowScope, studyFlowBranchId, studyFlowUserId]);
 
   useEffect(() => {
     let cancelled = false;
-    setStudyFlowError(null);
+    const live = scopeGuard.capture(currentStudyFlowScope);
+    const current = () => !cancelled && live();
     setStudyFlowScope(null);
-    if (!user || !progress.selectedPath) {
-      setStudyProfile(emptyAtlasStudyProfile);
-      setStudyFlow(null);
-      setStudyEvidence([]);
-      setStudyAssessments([]);
-      setStudyFlowLoading(false);
-      return;
-    }
+    setStudyFlowError(null);
     setStudyProfile(emptyAtlasStudyProfile);
     setStudyFlow(null);
     setStudyEvidence([]);
     setStudyAssessments([]);
+    if (!current()) {
+      setStudyFlowLoading(false);
+      return;
+    }
     setStudyFlowLoading(true);
-    void loadAtlasStudyFlow(user.id, progress.selectedPath)
-      .then((saved) => {
-        if (cancelled) return;
-        setStudyProfile(saved.profile);
-        setStudyFlow(saved.flow);
-        setStudyEvidence(saved.evidence);
-        setStudyAssessments(saved.assessments);
-        setStudyFlowScope(JSON.stringify([user.id, progress.selectedPath]));
-      })
-      .catch((caught) => {
-        if (cancelled) return;
-        console.error("Could not load Atlas StudyFlow", caught);
-        setStudyFlowError("Your saved StudyFlow could not be loaded. Please try again.");
-      })
-      .finally(() => {
-        if (!cancelled) setStudyFlowLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [progress.selectedPath, user]);
+    void refreshStudyFlow(current).catch(() => {
+      if (current()) setStudyFlowError("Your saved StudyFlow could not be loaded. Please try again.");
+    }).finally(() => {
+      if (current()) setStudyFlowLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [currentStudyFlowScope, refreshStudyFlow, scopeGuard, studyFlowRetry]);
+
+  const runStudyFlowOperation = useCallback(async (work: (current: () => boolean) => Promise<void>, fallback: string, usesCredits = false) => {
+    if (!studyFlowReady) return;
+    const operation = scopeGuard.begin(currentStudyFlowScope);
+    if (!operation) return;
+    const { current } = operation;
+    setStudyFlowBusy(true);
+    setStudyFlowError(null);
+    try {
+      await work(current);
+    } catch (caught) {
+      if (current()) setStudyFlowError(caught instanceof Error ? caught.message : fallback);
+    } finally {
+      try {
+        if (current() && usesCredits) await refreshAtlasCredits();
+      } catch {
+        if (current()) setStudyFlowError(previous => previous ?? "Atlas credits could not be refreshed. Check your wallet before another assessment.");
+      } finally {
+        operation.finish();
+        if (current()) setStudyFlowBusy(false);
+      }
+    }
+  }, [currentStudyFlowScope, refreshAtlasCredits, scopeGuard, studyFlowReady]);
 
   const handleSaveStudyProfile = useCallback(async (profile: AtlasStudyProfile) => {
-    if (!user) return;
-    setStudyFlowBusy(true);
-    setStudyFlowError(null);
-    try {
-      await saveAtlasStudyProfile(user.id, profile);
-      setStudyProfile(profile);
-    } catch (caught) {
-      console.error("Could not save Atlas learner profile", caught);
-      setStudyFlowError(caught instanceof Error ? caught.message : "Your learner profile could not be saved.");
-    } finally {
-      setStudyFlowBusy(false);
-    }
-  }, [user]);
+    if (!studyFlowUserId) return;
+    await runStudyFlowOperation(async current => {
+      await saveAtlasStudyProfile(studyFlowUserId, profile);
+      if (current()) setStudyProfile(profile);
+    }, "Your learner profile could not be saved.");
+  }, [runStudyFlowOperation, studyFlowUserId]);
 
-  const handleGenerateStudyFlow = useCallback(async (
-    operation: "generate" | "revise",
-    instruction: string,
-  ) => {
-    if (!progress.selectedPath || studyFlowBusy || streaming) return;
-    setStudyFlowBusy(true);
-    setStudyFlowError(null);
-    try {
+  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string) => {
+    if (!studyFlowBranchId || streaming) return;
+    await runStudyFlowOperation(async current => {
       const result = await generateAtlasStudyFlow(operation, instruction);
-      setMessages((previous) => [...previous, { role: "assistant", content: result.message }]);
-      await refreshStudyFlow();
-    } catch (caught) {
-      console.error("Could not generate Atlas StudyFlow", caught);
-      setStudyFlowError(caught instanceof Error ? caught.message : "Atlas could not prepare a StudyFlow.");
-    } finally {
-      await refreshAtlasCredits();
-      setStudyFlowBusy(false);
-    }
-  }, [progress.selectedPath, refreshAtlasCredits, refreshStudyFlow, streaming, studyFlowBusy]);
+      if (!current()) return;
+      setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
+      await refreshStudyFlow(current);
+    }, "Atlas could not prepare a StudyFlow.", true);
+  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId]);
 
   const handleApproveStudyFlow = useCallback(async () => {
-    if (!progress.selectedPath || studyFlowBusy) return;
-    setStudyFlowBusy(true);
-    setStudyFlowError(null);
-    try {
-      const approved = await approveAtlasStudyFlow(progress.selectedPath);
+    if (!studyFlowBranchId) return;
+    await runStudyFlowOperation(async current => {
+      const approved = await approveAtlasStudyFlow(studyFlowBranchId);
       if (!approved) throw new Error("The approved roadmap could not be loaded.");
-      await refreshStudyFlow();
-    } catch (caught) {
-      console.error("Could not approve Atlas StudyFlow", caught);
-      setStudyFlowError(caught instanceof Error ? caught.message : "The StudyFlow could not be approved.");
-    } finally {
-      setStudyFlowBusy(false);
-    }
-  }, [progress.selectedPath, refreshStudyFlow, studyFlowBusy]);
+      await refreshStudyFlow(current);
+    }, "The StudyFlow could not be approved.");
+  }, [refreshStudyFlow, runStudyFlowOperation, studyFlowBranchId]);
 
   const handleSubmitStudyEvidence = useCallback(async (itemId: string, evidenceText: string) => {
-    if (!progress.selectedPath || studyFlowBusy) return;
-    setStudyFlowBusy(true);
-    setStudyFlowError(null);
-    try {
-      await submitAtlasStudyFlowEvidence(progress.selectedPath, itemId, evidenceText);
-      await refreshStudyFlow();
-    } catch (caught) {
-      console.error("Could not submit StudyFlow evidence", caught);
-      setStudyFlowError(caught instanceof Error ? caught.message : "Your evidence could not be saved.");
-    } finally {
-      setStudyFlowBusy(false);
-    }
-  }, [progress.selectedPath, refreshStudyFlow, studyFlowBusy]);
+    if (!studyFlowBranchId) return;
+    await runStudyFlowOperation(async current => {
+      await submitAtlasStudyFlowEvidence(studyFlowBranchId, itemId, evidenceText);
+      await refreshStudyFlow(current);
+    }, "Your evidence could not be saved.");
+  }, [refreshStudyFlow, runStudyFlowOperation, studyFlowBranchId]);
 
   const handleAssessStudyEvidence = useCallback(async (evidenceId: string) => {
-    if (!progress.selectedPath || studyFlowBusy || streaming) return;
-    setStudyFlowBusy(true);
-    setStudyFlowError(null);
-    try {
+    if (!studyFlowBranchId || streaming) return;
+    await runStudyFlowOperation(async current => {
       await assessAtlasStudyFlowEvidence(evidenceId);
-      await refreshStudyFlow();
-    } catch (caught) {
-      console.error("Could not assess StudyFlow evidence", caught);
-      setStudyFlowError(caught instanceof Error ? caught.message : "Atlas could not assess this evidence.");
-    } finally {
-      await refreshAtlasCredits();
-      setStudyFlowBusy(false);
-    }
-  }, [progress.selectedPath, refreshAtlasCredits, refreshStudyFlow, streaming, studyFlowBusy]);
+      await refreshStudyFlow(current);
+    }, "Atlas could not assess this evidence.", true);
+  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId]);
+
   const historyMessages = useMemo(
     () => [...storedMessages, ...archivedMessages],
     [archivedMessages, storedMessages],
@@ -472,17 +453,19 @@ export default function AtlasWorkspace() {
           {user && learningTrack && learningPilotAccess !== "hidden" && (
             <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
           )}
-          {user && learningTrack && canShowCurriculumMastery({
+          {studyFlowReady && user && learningTrack && canShowCurriculumMastery({
             enabled: import.meta.env.VITE_ATLAS_LEARNING_PILOT_ENABLED === "true" && import.meta.env.VITE_ATLAS_CURRICULUM_MASTERY_ENABLED === "true",
             access: learningPilotAccess, userId: user.id, branchId: branchData?.branch.id ?? null,
             track: learningTrack, busy: studyFlowBusy || studyFlowLoading || streaming, error: studyFlowError,
           }) && (
             <AtlasCurriculumMastery key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${studyFlow?.revision ?? 0}`} userId={user.id} track={learningTrack} />
           )}
+          {studyFlowReady ? (
           <AtlasStudyFlowPanel
+            key={currentStudyFlowScope!}
             learningTrack={learningTrack}
             learningAccess={learningPilotAccess}
-            adaptiveRecoveryEnabled={import.meta.env.VITE_ATLAS_ADAPTIVE_RECOVERY_ENABLED === "true" && !authLoading && !!user && studyFlowScope === JSON.stringify([user.id, progress.selectedPath])}
+            adaptiveRecoveryEnabled={import.meta.env.VITE_ATLAS_ADAPTIVE_RECOVERY_ENABLED === "true"}
             branchId={branchData?.branch.id ?? null}
             branchTitle={branchData?.branch.title ?? null}
             profile={studyProfile}
@@ -498,6 +481,15 @@ export default function AtlasWorkspace() {
             onAssessEvidence={(evidenceId) => void handleAssessStudyEvidence(evidenceId)}
             onPrompt={preparePrompt}
           />
+          ) : (
+            <section role="status" className="space-y-3 rounded-xl border border-atlas-border p-4 text-sm text-atlas-muted">
+              {authLoading ? <p>Checking your account…</p> : !user ? <p>Sign in to view your saved StudyFlow.</p> : !progress.selectedPath ? (
+                <><p>Choose a learning path to begin your StudyFlow.</p><Button asChild size="sm" variant="outline"><Link to="/paths">Explore learning paths</Link></Button></>
+              ) : studyFlowLoading || !studyFlowError ? <p>Loading your StudyFlow…</p> : (
+                <><p>Your saved StudyFlow could not be loaded.</p><Button size="sm" variant="outline" onClick={() => setStudyFlowRetry(n => n + 1)}>Retry</Button></>
+              )}
+            </section>
+          )}
           {user && !atlasTierLoading && isFounder && (branchData?.branch.id === "game-development" || branchData?.branch.id === "web-development" || branchData?.branch.id === "ai-automation") && import.meta.env.VITE_ATLAS_CURATED_RESEARCH_ENABLED === "true" && (
             <AtlasResearchPilot key={`${user.id}:${branchData.branch.id}`} userId={user.id} branchId={branchData.branch.id} onPrompt={preparePrompt} />
           )}
