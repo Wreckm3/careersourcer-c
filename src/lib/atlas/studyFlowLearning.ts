@@ -1,4 +1,5 @@
 import { visibleLearningModules, type LearningAccess, type LearningTrack } from "./learningEngine";
+import { deriveAdaptiveRecovery } from "./adaptiveRecovery";
 import { deriveMastery, type MasteryAssessment, type MasteryEvidence, type MasteryLesson } from "./masteryRecovery";
 
 type StudyLesson = MasteryLesson & { objective: string; completionCriteria: string };
@@ -8,6 +9,7 @@ export type StudyFlowLearningInput = {
   revision: number;
   track: LearningTrack | undefined;
   access: LearningAccess;
+  adaptive?: boolean;
   lessons: readonly StudyLesson[];
   evidence: readonly (MasteryEvidence & { branch_id: string })[];
   assessments: readonly MasteryAssessment[];
@@ -22,7 +24,7 @@ export function recommendStudyFlowPractice(input: StudyFlowLearningInput) {
   if (!track || !branchId || track.branchId !== branchId || roadmapBranchId !== branchId ||
       !Number.isSafeInteger(revision) || revision < 1 || access === "hidden") return null;
   const evidence = input.evidence.filter(item => item.branch_id === branchId);
-  const mastery = deriveMastery(lessons, revision, evidence, input.assessments);
+  const mastery = (input.adaptive ? deriveAdaptiveRecovery(input)?.mastery : null) ?? deriveMastery(lessons, revision, evidence, input.assessments);
   const next = mastery.next;
   if (!next || next.status === "awaiting_assessment" || next.status === "criteria_met") return null;
   const lesson = lessons.find(item => item.id === next.lesson.id);

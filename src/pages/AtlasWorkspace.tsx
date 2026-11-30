@@ -101,6 +101,7 @@ export default function AtlasWorkspace() {
   const [celebrationKey, setCelebrationKey] = useState<number | null>(null);
   const [studyProfile, setStudyProfile] = useState<AtlasStudyProfile>(emptyAtlasStudyProfile);
   const [studyFlow, setStudyFlow] = useState<AtlasStudyFlowRecord | null>(null);
+  const [studyFlowScope, setStudyFlowScope] = useState<string | null>(null);
   const [studyEvidence, setStudyEvidence] = useState<AtlasStudyFlowEvidence[]>([]);
   const [studyAssessments, setStudyAssessments] = useState<AtlasStudyFlowAssessmentRecord[]>([]);
   const [studyFlowLoading, setStudyFlowLoading] = useState(false);
@@ -148,6 +149,7 @@ export default function AtlasWorkspace() {
       setStudyFlow(null);
       setStudyEvidence([]);
       setStudyAssessments([]);
+      setStudyFlowScope(null);
       return;
     }
     const saved = await loadAtlasStudyFlow(user.id, progress.selectedPath);
@@ -155,11 +157,13 @@ export default function AtlasWorkspace() {
     setStudyFlow(saved.flow);
     setStudyEvidence(saved.evidence);
     setStudyAssessments(saved.assessments);
+    setStudyFlowScope(JSON.stringify([user.id, progress.selectedPath]));
   }, [progress.selectedPath, user]);
 
   useEffect(() => {
     let cancelled = false;
     setStudyFlowError(null);
+    setStudyFlowScope(null);
     if (!user || !progress.selectedPath) {
       setStudyProfile(emptyAtlasStudyProfile);
       setStudyFlow(null);
@@ -180,6 +184,7 @@ export default function AtlasWorkspace() {
         setStudyFlow(saved.flow);
         setStudyEvidence(saved.evidence);
         setStudyAssessments(saved.assessments);
+        setStudyFlowScope(JSON.stringify([user.id, progress.selectedPath]));
       })
       .catch((caught) => {
         if (cancelled) return;
@@ -477,6 +482,7 @@ export default function AtlasWorkspace() {
           <AtlasStudyFlowPanel
             learningTrack={learningTrack}
             learningAccess={learningPilotAccess}
+            adaptiveRecoveryEnabled={import.meta.env.VITE_ATLAS_ADAPTIVE_RECOVERY_ENABLED === "true" && !authLoading && !!user && studyFlowScope === JSON.stringify([user.id, progress.selectedPath])}
             branchId={branchData?.branch.id ?? null}
             branchTitle={branchData?.branch.title ?? null}
             profile={studyProfile}
