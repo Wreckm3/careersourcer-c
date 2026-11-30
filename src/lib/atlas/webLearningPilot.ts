@@ -1,10 +1,7 @@
 /** Authored learning material. Not an AI response, certification or server entitlement. */
-export type WebModule = {
-  id: string; title: string; minutes: number; objectives: readonly string[];
-  teaching: readonly string[]; example: string; walkthrough: readonly string[];
-  practice: string; checks: readonly string[]; question: string; answer: string;
-  recovery: string; evidence: string;
-};
+import { resolveLearningAccess, type LearningModule, type LearningAccessInput } from "./learningEngine";
+export type WebModule = LearningModule;
+export const WEB_STARTER_IDS = ["web-1", "web-2", "web-3", "web-4", "web-5"] as const;
 export const WEB_MODULES: readonly WebModule[] = [
   {
     id: "semantic-html", title: "Structure a useful business page", minutes: 35,
@@ -142,10 +139,7 @@ Out of scope: live bookings, payments, analytics, customer database.`,
   },
 ];
 
-/** Presentation-only gate. Static bundled text is not a secure premium-content boundary. */
-export function webPilotAccess(input: { enabled: boolean; branchId: string | null; starterIds: readonly string[]; completedIds: readonly string[]; tier: string; loading: boolean; signedIn: boolean }): "hidden" | "preview" | "full" {
-  if (!input.enabled || !input.signedIn || input.loading || input.branchId !== "web-development") return "hidden";
-  if (input.starterIds.length !== 5 || new Set(input.starterIds).size !== 5 || !input.starterIds.every(id => input.completedIds.includes(id))) return "hidden";
-  if (input.tier === "free") return "preview";
-  return ["builder", "professional", "elite"].includes(input.tier) ? "full" : "hidden";
+/** Compatibility adapter; use the shared presentation gate. */
+export function webPilotAccess(input: LearningAccessInput) {
+  return resolveLearningAccess({ branchId: "web-development", starterIds: WEB_STARTER_IDS }, input);
 }
