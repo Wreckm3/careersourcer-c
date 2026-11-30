@@ -1,0 +1,11 @@
+# StudyFlow mastery integration, phase 1
+
+The universal authored curriculum registry can now provide an optional local practice recommendation for the next eligible StudyFlow lesson. The existing revision-aware mastery engine remains authoritative for saved lesson assessments. The recommendation uses exact normalized authored skill phrases in saved assessment gaps or lesson objectives, criteria and exercise text. It abstains when there is no match or a tied best match. This is topic matching, not assessment of skill. The current roadmap and branch must match, and the recommendation respects the existing pilot presentation gate (including preview limits). No API requests, DB changes, prices, entitlement changes or new assessments are introduced. Leave the pilot flag disabled in production.
+
+## Mapping review required before competence claims
+
+No reviewed authoritative curriculum-to-roadmap mappings exist in this patch: generated roadmaps use personalized lesson IDs and free-text criteria. A matching topic or a `criteria_met` decision on a different rubric must never certify an authored module or skill. Before adding an authoritative mapping, require a reviewed binding with branch ID, curriculum version, module ID, stable criterion IDs and exact criterion meanings, approved roadmap identity/revision and lesson ID, compatible assessment rubric, assessment/evidence IDs and trusted reviewer/assessment provenance. Store or verify this on the server; revalidate revisions and latest evidence; never infer competence from text matching or self-reported completion. Prerequisite names displayed here are informational; the actual StudyFlow lesson gate stays unchanged. Other branches retain existing StudyFlow until their own reviewed curricula are registered.
+
+## Validation
+
+Run the new tests alongside the existing isolated workflow. Browser checks with a sandbox account: flag disabled, flag enabled with hidden/preview/full access, unrelated branch, switching branches, saved gap, fresh resubmission, old revision, no match, mobile layout. Check that recommendations appear only in the existing mastery section and no credits are consumed by displaying them. The existing assessment action remains explicit and credit-bearing. No real payment or AI request needed to test recommendation display.

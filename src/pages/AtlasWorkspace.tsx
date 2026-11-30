@@ -466,6 +466,8 @@ export default function AtlasWorkspace() {
             <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
           )}
           <AtlasStudyFlowPanel
+            learningTrack={learningTrack}
+            learningAccess={learningPilotAccess}
             branchId={branchData?.branch.id ?? null}
             branchTitle={branchData?.branch.title ?? null}
             profile={studyProfile}
