@@ -41,6 +41,8 @@ import {
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
+import { AtlasWebLearningPilot } from "@/components/atlas/AtlasWebLearningPilot";
+import { webPilotAccess } from "@/lib/atlas/webLearningPilot";
 
 const MODE_PREFIXES: Record<AtlasResponseMode, (input: string) => string> = {
   Adaptive: (input) => input,
@@ -439,6 +441,16 @@ export default function AtlasWorkspace() {
     />
   );
 
+  const learningPilotAccess = webPilotAccess({
+    enabled: import.meta.env.VITE_ATLAS_LEARNING_PILOT_ENABLED === "true",
+    branchId: branchData?.branch.id ?? null,
+    starterIds: branchData?.branch.lessons.slice(0, 5).map(lesson => lesson.id) ?? [],
+    completedIds: progress.completedSessions,
+    tier: atlasTier,
+    loading: authLoading || atlasTierLoading,
+    signedIn: Boolean(user),
+  });
+
   const studyFlowWorkspace = (
     <section aria-label="StudyFlow workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
       <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
@@ -448,6 +460,9 @@ export default function AtlasWorkspace() {
           <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Set your direction, follow your roadmap, practise skills and review your progress.</p>
         </header>
         <div className="min-w-0 space-y-6 break-words">
+          {user && learningPilotAccess !== "hidden" && (
+            <AtlasWebLearningPilot key={`${user.id}:${learningPilotAccess}`} access={learningPilotAccess} />
+          )}
           <AtlasStudyFlowPanel
             branchId={branchData?.branch.id ?? null}
             branchTitle={branchData?.branch.title ?? null}
