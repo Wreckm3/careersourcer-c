@@ -22,7 +22,7 @@ test("web track preserves all existing authored modules and stable discovery IDs
   assert.equal(web.modules.length, 6);
   assert.equal(web.version, 1);
   assert.equal(learningRegistry.get("web-development"), web);
-  assert.equal(learningRegistry.get("game-development"), undefined);
+  assert.equal(learningRegistry.get("app-development"), undefined);
   assert.equal(learningRegistry.get(null), undefined);
 });
 test("branch-agnostic registry supports a distinct non-code track", () => {

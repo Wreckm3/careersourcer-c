@@ -1,5 +1,6 @@
 import { createLearningRegistry, type LearningTrack } from "./learningEngine";
 import { WEB_MODULES, WEB_STARTER_IDS } from "./webLearningPilot";
+import { EXPANDED_LEARNING_TRACKS } from "./expandedLearningTracks";
 
 // Versioned metadata is authored explicitly. Changing module order or rubric meaning
 // requires a reviewed version change; no existing StudyFlow IDs are rewritten.
@@ -24,5 +25,5 @@ export const WEB_LEARNING_TRACK: LearningTrack = {
   }),
 };
 
-// Register only authored, reviewed-for-pilot tracks. Other branches retain existing StudyFlow.
-export const learningRegistry = createLearningRegistry([WEB_LEARNING_TRACK]);
+// Register authored draft tracks behind the existing pilot gate. Other branches retain existing StudyFlow.
+export const learningRegistry = createLearningRegistry([WEB_LEARNING_TRACK, ...EXPANDED_LEARNING_TRACKS]);
