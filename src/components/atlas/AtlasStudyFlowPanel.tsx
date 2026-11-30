@@ -3,6 +3,8 @@ import { Link } from "react-router-dom";
 import { ArrowRight, BookOpen, CheckCircle2, Compass, Loader2, RotateCcw, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { deriveMastery } from "@/lib/atlas/masteryRecovery";
+import { recommendStudyFlowPractice } from "@/lib/atlas/studyFlowLearning";
+import type { LearningAccess, LearningTrack } from "@/lib/atlas/learningEngine";
 import { AtlasLearningLab } from "./AtlasLearningLab";
 import {
   fromStudyFlowLines,
@@ -14,6 +16,8 @@ import {
 } from "@/lib/atlas/studyFlow";
 
 interface AtlasStudyFlowPanelProps {
+  learningTrack?: LearningTrack;
+  learningAccess?: LearningAccess;
   branchId: string | null;
   branchTitle: string | null;
   profile: AtlasStudyProfile;
@@ -41,6 +45,8 @@ function splitEvidenceByItem(evidence: AtlasStudyFlowEvidence[]) {
 }
 
 export function AtlasStudyFlowPanel({
+  learningTrack,
+  learningAccess = "hidden",
   branchId,
   branchTitle,
   profile,
@@ -72,6 +78,11 @@ export function AtlasStudyFlowPanel({
     }))),
   ) ?? [];
   const mastery = deriveMastery(lessons.map(({ lesson }) => lesson), flow?.revision ?? 0, evidence, assessments);
+  const practiceRecommendation = !busy && !error && roadmap ? recommendStudyFlowPractice({
+    branchId, roadmapBranchId: flow?.branch_id ?? null, revision: flow?.revision ?? 0,
+    track: learningTrack, access: learningAccess, lessons: lessons.map(({ lesson }) => lesson),
+    evidence, assessments,
+  }) : null;
   const assessedLessonIds = mastery.met;
   const nextLesson = lessons.find(({ lesson }) => lesson.id === mastery.next?.lesson.id);
   const nextInstruction = mastery.next?.assessment?.nextStep ?? nextLesson?.lesson.exercise ?? roadmap?.nextAction.description ?? "Review your saved direction.";
@@ -280,6 +291,20 @@ export function AtlasStudyFlowPanel({
                 {mastery.next.assessment.remainingGaps.map((gap, index) => <p key={index}>• {gap}</p>)}
                 <p><strong>Try next:</strong> {mastery.next.assessment.nextStep}</p>
                 <p>Use Learning Lab to try again. Saved feedback and independent practice do not consume AI credits.</p>
+              </div>
+            )}
+            {practiceRecommendation && (
+              <div className="space-y-2 rounded-md border border-atlas-border p-3 text-xs leading-5 text-atlas-muted">
+                <p className="font-semibold text-atlas-foreground">Suggested curriculum practice</p>
+                <p>{practiceRecommendation.reason === "saved_gap" ? "Related to your latest assessed learning gap." : "Related to your next eligible StudyFlow lesson."}</p>
+                <p className="font-medium text-atlas-foreground">{practiceRecommendation.title}</p>
+                <p>Related skills: {practiceRecommendation.skills.map(skill => skill.replace(/-/g, " ")).join(", ")}</p>
+                {practiceRecommendation.prerequisiteTitles.length > 0 && (
+                  <p>Review first if needed: {practiceRecommendation.prerequisiteTitles.join(", ")}. Curriculum prerequisite mastery has not been verified.</p>
+                )}
+                <p><strong>Practise:</strong> {practiceRecommendation.practice}</p>
+                <p><strong>If stuck:</strong> {practiceRecommendation.recovery}</p>
+                <p>Use this as extra practice, then submit evidence against your approved StudyFlow criteria. This suggestion is not an assessment and uses no AI credits.</p>
               </div>
             )}
             {mastery.next?.status === "awaiting_assessment" && mastery.next.attempt && (
