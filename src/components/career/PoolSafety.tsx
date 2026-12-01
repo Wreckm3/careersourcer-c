@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { toast } from "sonner";
 
 const reasons = [

@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { matchesStudyFlowSnapshotScope } from "./studyFlowScope";
 import {
   atlasStudyProfileSchema,
@@ -102,7 +102,7 @@ export async function loadAtlasStudyFlow(userId: string, branchId: string) {
   }
   const flow = parseAtlasStudyFlowRecord(flowResult.data);
   if (flowResult.data && !flow) throw new Error("Saved StudyFlow data is invalid.");
-  type AssessmentRow = import("@/integrations/supabase/types").Database["public"]["Tables"]["atlas_studyflow_assessments"]["Row"];
+  type AssessmentRow = import("@/integrations/supabase/migrationClient").DatabaseWithLocalMigrations["public"]["Tables"]["atlas_studyflow_assessments"]["Row"];
   let snapshot: { evidence: AtlasStudyFlowEvidence[]; assessments: AssessmentRow[] } = { evidence: [], assessments: [] };
   if (flow?.active_roadmap) {
     const result = await supabase.rpc("atlas_studyflow_mastery_snapshot", { _branch_id: branchId, _revision: flow.revision });

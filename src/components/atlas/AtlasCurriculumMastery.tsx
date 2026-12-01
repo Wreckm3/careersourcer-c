@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, Lock, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import type { LearningTrack } from "@/lib/atlas/learningEngine";
 import { readCurriculumMastery, type CurriculumMasteryResult } from "@/lib/atlas/curriculumMastery";
 

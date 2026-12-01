@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { useAuth } from "@/hooks/useAuth";
 
 export interface AtlasCreditStatus {

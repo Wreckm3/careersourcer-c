@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Trophy, Flame, CheckCircle2, LogOut, Mail, Pencil, Check, Monitor, Briefcase, Palette, Users, ArrowRight, Link2 } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { categories } from "@/data/curriculum";
 import { StreakCalendar } from "@/components/career/StreakCalendar";
 import { CountUp } from "@/components/career/CountUp";

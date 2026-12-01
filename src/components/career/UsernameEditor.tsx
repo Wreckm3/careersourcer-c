@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { toast } from "sonner";
 
 const reserved = new Set(["atlas", "admin", "administrator", "support", "careersourcer", "moderator", "system", "official", "staff"]);

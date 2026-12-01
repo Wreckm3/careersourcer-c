@@ -5,7 +5,7 @@ import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, Paperclip
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useProgress } from "@/hooks/useProgress";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { loadAtlasStudyFlow } from "@/lib/atlas/studyFlow";
 import {
   addProjectLink,

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { Button } from "@/components/ui/button";
 import { formatMicroKes, parseFounderSnapshot, type FounderSnapshot } from "@/lib/atlas/founderControls";
 

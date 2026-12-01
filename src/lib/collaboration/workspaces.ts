@@ -1,9 +1,15 @@
 import { z } from "zod";
-import { supabase } from "@/integrations/supabase/client";
-import type { Enums, Tables } from "@/integrations/supabase/types";
+import { supabaseWithLocalTypes as supabase, type DatabaseWithLocalMigrations } from "@/integrations/supabase/migrationClient";
 import { createTeamAttachmentPath, normalizeTeamResourceUrl } from "./workspaceValidation";
 
 export { createTeamAttachmentPath, normalizeTeamResourceUrl } from "./workspaceValidation";
+
+type LocalTables = DatabaseWithLocalMigrations["public"]["Tables"];
+type LocalEnums = DatabaseWithLocalMigrations["public"]["Enums"];
+type TableName = keyof LocalTables;
+type EnumName = keyof LocalEnums;
+type Tables<Name extends TableName> = LocalTables[Name]["Row"];
+type Enums<Name extends EnumName> = LocalEnums[Name];
 
 export type CollaborationTeam = Tables<"teams">;
 export type TeamMember = Tables<"team_members">;
