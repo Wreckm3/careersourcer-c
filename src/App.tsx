@@ -13,6 +13,7 @@ import { ErrorBoundary } from "./components/career/ErrorBoundary";
 import { OfflineNotice } from "./components/career/OfflineNotice";
 import { PageMeta } from "./components/career/PageMeta";
 import { RequireAuth } from "./components/RequireAuth";
+import { SeasonalThemeRoot } from "./components/seasonal/SeasonalThemeRoot";
 
 // Code-split heavier / less-critical routes.
 const PathSelection = lazy(() => import("./pages/PathSelection"));
@@ -86,7 +87,7 @@ function AppShell() {
   // `/demo` deliberately does not mount AuthProvider, ProgressProvider, SubscriptionProvider,
   // or any Supabase-backed surface. It is a fully local inspection route.
   if (location.pathname === "/demo") return <Suspense fallback={<RouteFallback />}><PageMeta title="Product Demo" description="A safe, local-only CareerSourcer product demo using fictional sample data." /><Demo /></Suspense>;
-  return <ProductApp />;
+  return <><ProductApp /><SeasonalThemeRoot /></>;
 }
 
 export default function App() {
