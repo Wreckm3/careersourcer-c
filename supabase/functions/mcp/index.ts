@@ -20,7 +20,7 @@ var technology = {
   id: "technology",
   title: "Technology",
   emoji: "\u{1F4BB}",
-  description: "Build real things with code. Websites, games, apps, AI tools.",
+  description: "Learn to build websites, games, apps and other digital tools.",
   icon: "Monitor",
   color: "hsl(var(--accent-blue))",
   branches: [
@@ -29,7 +29,7 @@ var technology = {
       title: "Web Development",
       emoji: "\u{1F4BB}",
       tagline: "Build your own websites",
-      description: "Make websites people can actually visit. Start with HTML and grow from there.",
+      description: "Start with a simple HTML page, then learn how to style it and add interaction.",
       searchKeywords: ["website", "web", "html", "css", "javascript", "frontend", "site"],
       featured: true,
       projectArc: {
@@ -47,19 +47,19 @@ var technology = {
           title: "Decode Your First Website",
           mission: "Pull apart 3 real websites to see the HTML, CSS and JavaScript inside them.",
           description: "Peek under the hood of real sites.",
-          intro: "Every website \u2014 YouTube, Safaricom, this one \u2014 is built from three things: HTML (structure), CSS (style), JavaScript (behaviour). You need nothing but a browser and a text editor to start building your own today.",
+          intro: "Most modern web pages use HTML for structure, CSS for appearance and JavaScript for interaction. A text editor and browser are enough to build your first page.",
           whyItMatters: "You're about to build your own site, so you first need to see how real ones are put together. This mission trains your eye to spot structure, style and behaviour before you write a single line yourself.",
           outcome: "A short list of 3 design choices you want to copy in your own site.",
           videoUrl: yt("s0RI4IXKE_o"),
           challenge: "Open any 3 websites you use daily. Right-click \u2192 Inspect on each. Note one thing each does well in layout or design.",
-          builderTip: "Use Chrome DevTools (right-click \u2192 Inspect) \u2014 it's a free X-ray for any website.",
+          builderTip: "Right-click a page and choose Inspect in Chrome. DevTools lets you examine its HTML and CSS.",
           builderTips: [
             "Toggle 'Device Toolbar' in DevTools to see how sites adapt to phone screens.",
-            "Try editing text or colours live in the Elements panel \u2014 changes vanish on refresh, so it's a safe sandbox."
+            "Try editing text or colours in the Elements panel. Refresh the page to undo your local changes."
           ],
           mistakes: [
             "Only looking at design and ignoring the underlying HTML structure.",
-            "Getting overwhelmed by big sites \u2014 start with simple pages, not entire apps."
+            "Trying to recreate a large site before learning the basics. Start with one simple page."
           ],
           skills: ["Reading HTML structure", "Using browser DevTools"],
           resources: [
@@ -77,7 +77,7 @@ var technology = {
           title: "Build Your First Live Web Page",
           mission: "Write and open a real HTML page about yourself in under 10 minutes.",
           description: "Write your first webpage.",
-          intro: "HTML is text with tags: <h1> for big titles, <p> for paragraphs. Save a file as index.html and any browser can open it \u2014 no install needed. That's the whole trick to getting started.",
+          intro: "HTML uses tags such as <h1> for the main heading and <p> for a paragraph. Save your file as index.html and open it in a browser.",
           whyItMatters: "This is the foundation of the site you'll style, animate and publish over the next four missions. Everything you add later builds directly on top of this page.",
           outcome: "A working about-me.html page with a heading, paragraph and image.",
           videoUrl: yt("salY_Sm6mv4"),
@@ -107,7 +107,7 @@ var technology = {
           title: "Style Your Page With CSS",
           mission: "Restyle your about-me page with colours, fonts and layout using CSS.",
           description: "Add colour, fonts and layout.",
-          intro: "CSS controls how HTML looks \u2014 colours, fonts, spacing. The same page can look totally different with a few CSS lines. Don't memorize properties, just tweak values and watch what changes.",
+          intro: "CSS controls the appearance of a page, including colours, fonts and spacing. Change one property at a time and see what happens in the browser.",
           whyItMatters: "The plain page you built last mission works, but it doesn't look like 'you' yet. Styling it now turns a bare structure into something you'd be proud to share.",
           outcome: "Your about-me page redesigned with custom colours, fonts and spacing.",
           videoUrl: yt("OEV8gMkCHXQ"),
@@ -138,7 +138,7 @@ var technology = {
           title: "Make Your Page Interactive",
           mission: "Add a button to your page that reacts when clicked using JavaScript.",
           description: "Make your page react to clicks.",
-          intro: "JavaScript makes pages do things \u2014 respond to clicks, update content, validate forms. Start tiny: one button, one action. That single win is enough to unlock the rest of JavaScript later.",
+          intro: "JavaScript lets a page respond to clicks, update content and check form inputs. Start with a button that changes a line of text when you click it.",
           whyItMatters: "Your styled page looks great but is still static. Adding one working button proves you can make a page respond to people \u2014 the same skill behind every form, game and app feature.",
           outcome: "A page with a working button that greets you by name.",
           videoUrl: yt("DHjqpvDnNGE"),
@@ -202,7 +202,7 @@ var technology = {
       title: "Game Development",
       emoji: "\u{1F3AE}",
       tagline: "Build your own games",
-      description: "Make games people actually play. Start in your browser with no install.",
+      description: "Build a small playable game. You can start in your browser without installing a game engine.",
       searchKeywords: ["game", "games", "unity", "scratch", "play", "gaming", "indie"],
       featured: true,
       projectArc: {
@@ -373,7 +373,7 @@ var technology = {
       title: "App Development",
       emoji: "\u{1F4F1}",
       tagline: "Build phone apps",
-      description: "Make apps for Android and iPhone using a single codebase.",
+      description: "Explore how to build apps for Android and iPhone from a shared codebase.",
       searchKeywords: ["app", "mobile", "phone", "android", "ios", "flutter", "react native"],
       featured: true,
       projectArc: {
@@ -543,7 +543,7 @@ var technology = {
       title: "AI & Automation",
       emoji: "\u{1F916}",
       tagline: "Use AI to do real work",
-      description: "Use ChatGPT, Claude and no-code AI tools to save time and build things.",
+      description: "Practise using AI tools to automate small tasks and check the quality of their output.",
       searchKeywords: ["ai", "chatgpt", "automation", "claude", "gpt", "artificial intelligence"],
       featured: true,
       projectArc: {
@@ -711,7 +711,7 @@ var technology = {
       title: "UI/UX Design",
       emoji: "\u{1F3A8}",
       tagline: "Design beautiful apps",
-      description: "Design how apps and websites look and feel using free tools like Figma.",
+      description: "Learn to design screens and user flows using tools such as Figma.",
       searchKeywords: ["ui", "ux", "design", "figma", "interface", "user experience"],
       featured: true,
       projectArc: {
@@ -881,7 +881,7 @@ var technology = {
       title: "Cybersecurity",
       emoji: "\u{1F510}",
       tagline: "Learn ethical hacking",
-      description: "Understand how systems get attacked \u2014 and how to protect them.",
+      description: "Learn how security weaknesses arise and how to protect systems you are authorised to test.",
       searchKeywords: ["security", "hacking", "cyber", "ethical", "hacker", "protect"],
       featured: true,
       projectArc: {
@@ -1052,7 +1052,7 @@ var business = {
   id: "business",
   title: "Business",
   emoji: "\u{1F680}",
-  description: "Earn online, build a brand, and turn skills into income.",
+  description: "Explore freelancing, marketing, running a business and managing money.",
   icon: "Briefcase",
   color: "hsl(var(--accent-emerald))",
   branches: [
@@ -1061,7 +1061,7 @@ var business = {
       title: "Freelancing",
       emoji: "\u{1F91D}",
       tagline: "Get paid for skills you have",
-      description: "Land your first client and get paid online \u2014 even from Kenya.",
+      description: "Choose a service, practise pitching it and learn how to find potential clients in Kenya and online.",
       searchKeywords: ["freelance", "client", "money", "income", "fiverr", "upwork", "earn"],
       featured: true,
       projectArc: {
@@ -1079,7 +1079,7 @@ var business = {
           title: "Find Your First Sellable Skill",
           mission: "List and rank the skills you already have that someone would pay for.",
           description: "Spot the skill you can sell now.",
-          intro: "Freelancing means selling a skill directly to a client \u2014 no boss, no office. Kenyans freelance in writing, design, video editing, virtual assistance, coding. You don't need to be an expert, just useful to one person today.",
+          intro: "Freelancers provide services to clients rather than working as employees. In Kenya, examples include writing, design, video editing and coding. Choose something you can deliver reliably, and be clear about what you can do.",
           whyItMatters: "This is the starting point of the whole branch \u2014 every gig, pitch and payment you build later depends on picking the right skill first. Get this right and everything after it gets easier.",
           outcome: "A ranked list of 3 skills you could sell this month.",
           videoUrl: yt("70rca3DMboY"),
@@ -1109,14 +1109,14 @@ var business = {
           title: "Choose Your One Starter Skill",
           mission: "Commit to one skill and write your reason for picking it.",
           description: "Choose what to sell first.",
-          intro: "You don't need to be an expert \u2014 just slightly ahead of your client. Pick the skill with the smallest gap to bridge and where buyers already exist: writing, simple design, basic video editing, or data entry.",
+          intro: "Choose a service you can deliver to a reasonable standard. Look for real customer needs in areas such as writing, simple design, video editing or data entry.",
           whyItMatters: "You listed 3 skills last mission \u2014 now you need one to actually build a business around. Committing here stops you from spreading thin across gigs that never get finished.",
           outcome: "One chosen starter skill with a written justification.",
           videoUrl: yt("153Q52YQdFg"),
           challenge: "Pick ONE skill from your list. Write 3 sentences about why you'd hire yourself for it.",
-          builderTip: "Search that skill + 'Fiverr' to see real gigs people already sell for it \u2014 proof buyers exist.",
+          builderTip: "Search for similar services on Fiverr. Listings show what sellers offer; reviews and recent orders, where visible, provide better clues about demand.",
           builderTips: [
-            "If two skills tie, pick the one with more competing gigs already \u2014 that proves demand.",
+            "If two skills seem equally promising, compare demand, competition, and the time you need to learn each one. More listings alone do not prove demand.",
             "Say the skill out loud as 'I help people with ___' \u2014 if it sounds awkward, it's the wrong pick."
           ],
           mistakes: [
@@ -1233,7 +1233,7 @@ var business = {
       title: "Content Creation",
       emoji: "\u{1F3A5}",
       tagline: "Build an audience online",
-      description: "Make videos, posts and content that grow a real following.",
+      description: "Plan, make and review videos or posts for a particular audience.",
       searchKeywords: ["content", "youtube", "tiktok", "instagram", "creator", "audience", "social"],
       featured: true,
       projectArc: {
@@ -1405,7 +1405,7 @@ var business = {
       title: "Entrepreneurship",
       emoji: "\u{1F680}",
       tagline: "Start your first business",
-      description: "Turn a small idea into a real business \u2014 even with little money.",
+      description: "Test a small business idea before spending money on it.",
       searchKeywords: ["business", "startup", "founder", "entrepreneur", "company"],
       featured: true,
       projectArc: {
@@ -1577,7 +1577,7 @@ var business = {
       title: "Digital Marketing",
       emoji: "\u{1F4C8}",
       tagline: "Get attention online",
-      description: "Learn how brands grow on Instagram, TikTok, Google and email.",
+      description: "Practise reaching customers through social media, search and email.",
       searchKeywords: ["marketing", "ads", "promotion", "sales", "growth", "seo"],
       featured: true,
       projectArc: {
@@ -1749,7 +1749,7 @@ var business = {
       title: "E-Commerce",
       emoji: "\u{1F6D2}",
       tagline: "Sell products online",
-      description: "Set up your own online shop and start selling.",
+      description: "Learn how to plan an online shop, choose products and work out basic costs.",
       searchKeywords: ["ecommerce", "shop", "store", "sell", "shopify", "online store"],
       featured: true,
       projectArc: {
@@ -1921,7 +1921,7 @@ var business = {
       title: "Personal Finance",
       emoji: "\u{1F4B0}",
       tagline: "Manage your money well",
-      description: "Save, budget and invest from a teenager's pocket money up.",
+      description: "Learn to budget, save and understand basic investing concepts, whatever your starting income.",
       searchKeywords: ["finance", "money", "save", "budget", "invest", "savings"],
       featured: true,
       projectArc: {
@@ -2096,7 +2096,7 @@ var creative = {
   id: "creative",
   title: "Creative",
   emoji: "\u{1F3A8}",
-  description: "Design, edit, animate, shoot. Build a portfolio you can show.",
+  description: "Practise design, editing, animation, photography and music. Collect work you can share in a portfolio.",
   icon: "Palette",
   color: "hsl(var(--accent-purple))",
   branches: [
@@ -2105,12 +2105,12 @@ var creative = {
       title: "Graphic Design",
       emoji: "\u{1F3A8}",
       tagline: "Design logos, posters, social posts",
-      description: "Create designs people pay for using free tools like Canva and Figma.",
+      description: "Practise designing logos, posters and social posts with tools such as Canva and Figma.",
       searchKeywords: ["design", "graphic", "logo", "poster", "canva", "photoshop"],
       featured: true,
       projectArc: {
         projectName: "A 3-piece brand portfolio",
-        promise: "By the end of this branch you'll have a reference library, an eye for design rules, and 3 matching designs for a fake client \u2014 a real portfolio sample you can show anyone.",
+        promise: "Work towards a reference library and three matching designs for a fictional client. Label the finished portfolio sample as a practice project.",
         whatsNext: [
           "Design for a real friend, family member, or local business for free to build a testimonial",
           "Learn Figma to move from templates to fully custom layouts",
@@ -2123,7 +2123,7 @@ var creative = {
           title: "Steal Structure From 5 Designs You Love",
           mission: "Collect and break down 5 designs so you know exactly what 'good' looks like.",
           description: "Build your reference swipe file.",
-          intro: "Good design isn't talent \u2014 it's copying structure from things that already work. This video shows how pros look at layout, color, and spacing. You'll build a folder of references to steal from for the rest of this course.",
+          intro: "Study how existing designs use layout, colour and spacing. Save references and write down what makes each one work. Use those principles in your own original work rather than copying another designer's artwork.",
           whyItMatters: "This swipe file becomes the raw material for everything else in this branch. You can't spot design principles or build your own posts without first collecting proof of what already works.",
           outcome: "A folder of 5 saved designs with notes on what makes each one work.",
           videoUrl: yt("YqQx75OPRa0"),
@@ -2135,7 +2135,7 @@ var creative = {
           ],
           mistakes: [
             "Saving only designs in your favorite color, which narrows what you learn from.",
-            "Skipping the notes step \u2014 without writing why a design works, you won't remember later."
+            "Skipping the notes. Write down why a layout works so you can apply the same principle later."
           ],
           skills: ["Visual research", "Design analysis"],
           resources: [
@@ -2153,7 +2153,7 @@ var creative = {
           title: "Spot the 5 Rules Behind Every Good Design",
           mission: "Identify alignment, contrast, repetition, hierarchy and white space in a real design.",
           description: "Learn the rules pros never break.",
-          intro: "Almost every design that looks 'professional' is just following 5 principles: alignment, contrast, repetition, hierarchy, white space. Once you can name them, you'll see them everywhere \u2014 and start using them on purpose.",
+          intro: "Start with five useful design principles: alignment, contrast, repetition, hierarchy and white space. Look for them in your references and practise using them deliberately.",
           whyItMatters: "Now that you have a swipe file from Mission 1, this mission teaches you to read it properly \u2014 turning 'I like this' into 'here's exactly why this works,' which you'll need the moment you start designing your own post.",
           outcome: "One design from your swipe file labeled with the principles it uses.",
           videoUrl: yt("a5KYlHNKQB8"),
@@ -2277,7 +2277,7 @@ var creative = {
       title: "Video Editing",
       emoji: "\u{1F3AC}",
       tagline: "Edit videos people watch",
-      description: "Cut, trim and add effects with free tools like CapCut and DaVinci Resolve.",
+      description: "Learn to trim clips, arrange footage and add simple effects using editing software.",
       searchKeywords: ["video", "edit", "editing", "capcut", "davinci", "premiere", "youtube"],
       featured: true,
       projectArc: {
@@ -2448,7 +2448,7 @@ var creative = {
       title: "Blender & 3D Design",
       emoji: "\u{1F9CA}",
       tagline: "Create 3D art and models",
-      description: "Learn Blender, the free 3D tool used by pros and studios worldwide.",
+      description: "Use Blender to practise modelling, lighting and creating simple 3D scenes.",
       searchKeywords: ["blender", "3d", "modeling", "animation", "render", "sculpting"],
       featured: true,
       projectArc: {
@@ -2619,7 +2619,7 @@ var creative = {
       title: "Animation",
       emoji: "\u2728",
       tagline: "Bring drawings to life",
-      description: "Make 2D animations using free tools \u2014 no art-school degree needed.",
+      description: "Start with simple 2D animation exercises using free tools.",
       searchKeywords: ["animation", "animate", "cartoon", "motion", "2d"],
       featured: true,
       projectArc: {
@@ -2788,7 +2788,7 @@ var creative = {
       title: "Photography",
       emoji: "\u{1F4F8}",
       tagline: "Shoot great photos",
-      description: "Take photos people want to look at \u2014 using a phone or any camera.",
+      description: "Practise composition and lighting with a phone or camera you already have.",
       searchKeywords: ["photo", "photography", "camera", "shoot", "picture"],
       featured: true,
       projectArc: {
@@ -2957,7 +2957,7 @@ var creative = {
       title: "Music Production",
       emoji: "\u{1F3B5}",
       tagline: "Make your own beats",
-      description: "Produce music in free tools like BandLab and GarageBand.",
+      description: "Make a short piece of music using tools such as BandLab or GarageBand.",
       searchKeywords: ["music", "beats", "produce", "song", "audio", "fl studio"],
       featured: true,
       projectArc: {
