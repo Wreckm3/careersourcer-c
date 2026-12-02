@@ -2,14 +2,14 @@ import { useState } from "react";
 import { AtlasRadar } from "./AtlasRadar";
 import { planOpportunity, type OpportunityDevice, type OpportunityReadiness } from "@/lib/atlas/opportunityEngine";
 
-export function AtlasOpportunityPanel({ branchId }: { branchId: string }) {
+export function AtlasOpportunityPanel({ branchId, embedded = false }: { branchId: string; embedded?: boolean }) {
   const [device, setDevice] = useState<OpportunityDevice>("neither");
   const [minutes, setMinutes] = useState<30 | 60 | 120>(30);
   const [internet, setInternet] = useState(false);
   const [readiness, setReadiness] = useState<OpportunityReadiness>("learning");
   const input = { branchId, device, minutes, internet, readiness };
   const plan = planOpportunity(input);
-  const radarEnabled = import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
+  const radarEnabled = !embedded && import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
   const field = "mt-1 w-full rounded-md border border-atlas-border bg-atlas-background p-2 text-xs text-atlas-foreground";
   return (
     <section aria-label={radarEnabled ? "Atlas Radar" : "Atlas Opportunity Engine"} className="mt-4 space-y-3 rounded-xl border border-atlas-border bg-atlas-surface/50 p-3">

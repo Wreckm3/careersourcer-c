@@ -85,7 +85,7 @@ export function AtlasContextPanel({
         </Button>
       </header>
 
-      <div className="grid shrink-0 grid-cols-4 gap-1 border-b border-atlas-border p-2" role="tablist" aria-label="Context sections">
+      <div className="grid shrink-0 grid-cols-2 gap-1 border-b border-atlas-border p-2" role="tablist" aria-label="Context sections">
         {([
           ["learning", "Learning"],
           ["projects", "Projects"],

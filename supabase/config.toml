@@ -17,3 +17,6 @@ verify_jwt = true
 
 [functions.atlas-research]
 verify_jwt = true
+
+[functions.atlas-radar-feed]
+verify_jwt = true
