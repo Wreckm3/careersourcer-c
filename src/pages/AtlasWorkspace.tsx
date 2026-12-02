@@ -310,9 +310,12 @@ export default function AtlasWorkspace() {
   }, [focusMode]);
 
   const studyFlowOpen = activePanel === "studyflow";
+  const radarEnabled = import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
+  const radarOpen = radarEnabled && activePanel === "radar";
+  const dedicatedWorkspaceOpen = studyFlowOpen || radarOpen;
 
   const returnToChat = useCallback(() => {
-    setActivePanel((panel) => panel === "studyflow" ? "learning" : panel);
+    setActivePanel((panel) => panel === "studyflow" || panel === "radar" ? "learning" : panel);
     setMobileDrawer(null);
   }, []);
 
@@ -325,9 +328,10 @@ export default function AtlasWorkspace() {
   }, [returnToChat]);
 
   const openContextPanel = useCallback((panel: AtlasWorkspacePanel) => {
+    if (panel === "radar" && !radarEnabled) return;
     setActivePanel(panel);
     setFocusMode(false);
-    if (panel === "studyflow") {
+    if (panel === "studyflow" || panel === "radar") {
       setMobileDrawer(null);
       return;
     }
@@ -337,7 +341,7 @@ export default function AtlasWorkspace() {
     } else {
       setMobileDrawer(null);
     }
-  }, []);
+  }, [radarEnabled]);
 
   const handleNewConversation = useCallback(() => {
     returnToChat();
@@ -416,6 +420,7 @@ export default function AtlasWorkspace() {
       recentMessages={historyMessages}
       currentMessages={messages}
       activePanel={activePanel}
+      radarEnabled={radarEnabled}
       onNewConversation={handleNewConversation}
       onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
       onOpenPanel={openContextPanel}
@@ -493,10 +498,39 @@ export default function AtlasWorkspace() {
           {user && !atlasTierLoading && isFounder && (branchData?.branch.id === "game-development" || branchData?.branch.id === "web-development" || branchData?.branch.id === "ai-automation") && import.meta.env.VITE_ATLAS_CURATED_RESEARCH_ENABLED === "true" && (
             <AtlasResearchPilot key={`${user.id}:${branchData.branch.id}`} userId={user.id} branchId={branchData.branch.id} onPrompt={preparePrompt} />
           )}
-          {user && !atlasTierLoading && atlasTier === "elite" && branchData?.branch.id && (
+          {!radarEnabled && user && !atlasTierLoading && atlasTier === "elite" && branchData?.branch.id && (
             <AtlasOpportunityPanel key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} />
           )}
         </div>
+      </div>
+    </section>
+  );
+
+  const radarWorkspace = (
+    <section aria-label="Atlas Radar workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
+        <header className="border-b border-atlas-border pb-5">
+          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas Elite workspace</p>
+          <h1 className="mt-2 text-2xl font-semibold text-atlas-foreground sm:text-3xl">Atlas Radar</h1>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Explore practical opportunities, identify skill gaps and plan your next experiment.</p>
+          <p className="mt-2 text-xs text-atlas-muted">Curated opportunity signals, not live market data. No AI credits or location permissions required.</p>
+        </header>
+        {atlasTierLoading || authLoading || subscriptionLoading ? (
+          <p role="status" className="text-sm text-atlas-muted">Checking Radar access…</p>
+        ) : atlasTier !== "elite" ? (
+          <section className="space-y-3 rounded-xl border border-atlas-border p-5">
+            <h2 className="text-base font-semibold text-atlas-foreground">Atlas Radar is an Elite feature</h2>
+            <p className="text-sm leading-6 text-atlas-muted">Upgrade to explore opportunities and practical experiments tailored to your learning path.</p>
+            <Button asChild><Link to="/pricing">View plans</Link></Button>
+          </section>
+        ) : !branchData?.branch.id ? (
+          <section className="space-y-3 rounded-xl border border-atlas-border p-5">
+            <p className="text-sm text-atlas-muted">Choose a learning path to discover relevant opportunities.</p>
+            <Button asChild variant="outline"><Link to="/paths">Explore learning paths</Link></Button>
+          </section>
+        ) : (
+          <AtlasOpportunityPanel key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} />
+        )}
       </div>
     </section>
   );
@@ -513,7 +547,7 @@ export default function AtlasWorkspace() {
       level={phases.level.level}
       streak={progress.streakCurrent}
       onSelectPanel={(panel) => {
-        if (panel === "studyflow") openContextPanel(panel);
+        if (panel === "studyflow" || panel === "radar") openContextPanel(panel);
         else setActivePanel(panel);
       }}
       onClose={() => {
@@ -557,8 +591,8 @@ export default function AtlasWorkspace() {
               </Button>
               <AtlasOrb state={orbState} size="compact" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-atlas-foreground">{studyFlowOpen ? "StudyFlow" : "Atlas 3.0"}</p>
-                <p className="hidden truncate text-xs text-atlas-muted sm:block">{studyFlowOpen ? "Your personal learning workspace" : "Learn. Build. Become."}</p>
+                <p className="truncate text-sm font-semibold text-atlas-foreground">{radarOpen ? "Atlas Radar" : studyFlowOpen ? "StudyFlow" : "Atlas 3.0"}</p>
+                <p className="hidden truncate text-xs text-atlas-muted sm:block">{radarOpen ? "Your opportunity workspace" : studyFlowOpen ? "Your personal learning workspace" : "Learn. Build. Become."}</p>
               </div>
             </div>
 
@@ -568,9 +602,9 @@ export default function AtlasWorkspace() {
                 variant="ghost"
                 size="sm"
                 className="text-atlas-accent hover:bg-atlas-surface hover:text-atlas-foreground"
-                onClick={studyFlowOpen ? returnToChat : () => openContextPanel("studyflow")}
+                onClick={dedicatedWorkspaceOpen ? returnToChat : () => openContextPanel("studyflow")}
               >
-                {studyFlowOpen ? "Atlas Chat" : "StudyFlow"}
+                {dedicatedWorkspaceOpen ? "Atlas Chat" : "StudyFlow"}
               </Button>
               <Button
                 type="button"
@@ -587,7 +621,7 @@ export default function AtlasWorkspace() {
                 <Focus />
                 <span className="hidden sm:inline">{focusMode ? "Exit focus" : "Focus"}</span>
               </Button>
-              {!studyFlowOpen && (
+              {!dedicatedWorkspaceOpen && (
                 <Button
                   type="button"
                   variant="ghost"
@@ -626,6 +660,8 @@ export default function AtlasWorkspace() {
                     </Button>
                   </div>
                 </div>
+              ) : radarOpen ? (
+                radarWorkspace
               ) : studyFlowOpen ? (
                 studyFlowWorkspace
               ) : (
@@ -652,7 +688,7 @@ export default function AtlasWorkspace() {
             </section>
 
             <AnimatePresence initial={false}>
-              {!studyFlowOpen && !focusMode && contextOpen && (
+              {!dedicatedWorkspaceOpen && !focusMode && contextOpen && (
                 <motion.div
                   key="atlas-context-panel"
                   className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
