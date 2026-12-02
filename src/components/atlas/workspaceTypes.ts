@@ -1,4 +1,4 @@
-export type AtlasWorkspacePanel = "learning" | "projects" | "progress" | "studyflow";
+export type AtlasWorkspacePanel = "learning" | "projects" | "progress" | "studyflow" | "radar";
 
 export type AtlasResponseMode = "Adaptive" | "Learn" | "Build" | "Challenge" | "Career";
 
