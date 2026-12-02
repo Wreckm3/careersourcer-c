@@ -58,6 +58,7 @@ function SeasonalSnowman() {
         onClick={() => setStage((current) => current >= 3 ? 0 : current + 1)}
       >
         <span className="seasonal-snowman" data-stage={stage} aria-hidden="true">
+          {stage === 0 && <Snowflake className="seasonal-snowman-prompt" />}
           <span className="seasonal-snowman-ball seasonal-snowman-ball--base" data-built={stage >= 1} />
           <span className="seasonal-snowman-ball seasonal-snowman-ball--body" data-built={stage >= 2} />
           <span className="seasonal-snowman-ball seasonal-snowman-ball--head" data-built={stage >= 3} />
