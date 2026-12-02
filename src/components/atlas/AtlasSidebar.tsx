@@ -77,7 +77,7 @@ export function AtlasSidebar({
 
   return (
     <aside
-      className={`atlas-sidebar-shell flex h-full min-h-0 shrink-0 flex-col border-r border-atlas-border bg-atlas-sidebar ${collapsed ? "w-[72px]" : "w-[264px]"}`}
+      className={`atlas-sidebar-shell flex h-full min-h-0 shrink-0 flex-col overflow-y-auto border-r border-atlas-border bg-atlas-sidebar ${collapsed ? "w-[72px]" : "w-[264px]"}`}
       aria-label="Atlas navigation"
     >
       <div className={`flex h-16 shrink-0 items-center border-b border-atlas-border ${collapsed ? "justify-center px-2" : "justify-between px-4"}`}>
@@ -168,7 +168,7 @@ export function AtlasSidebar({
       </nav>
 
       {!collapsed && (
-        <section className="mt-6 flex min-h-0 flex-1 flex-col px-3" aria-labelledby="atlas-history-title">
+        <section className="mt-4 flex min-h-[9rem] flex-1 flex-col px-3" aria-labelledby="atlas-history-title">
           <div className="mb-3 flex items-center gap-2 px-1">
             <MessageSquareText className="h-4 w-4 text-atlas-muted" />
             <h2 id="atlas-history-title" className="text-xs font-medium text-atlas-muted">Recent prompts</h2>

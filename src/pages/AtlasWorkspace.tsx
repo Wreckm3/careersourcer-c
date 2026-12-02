@@ -40,6 +40,7 @@ import {
 } from "@/lib/atlas/studyFlow";
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
+import { AtlasRadarDiscover } from "@/components/atlas/AtlasRadarDiscover";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
 import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
 import { AtlasCurriculumMastery } from "@/components/atlas/AtlasCurriculumMastery";
@@ -312,7 +313,7 @@ export default function AtlasWorkspace() {
   const studyFlowOpen = activePanel === "studyflow";
   const radarEnabled = import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
   const radarOpen = radarEnabled && activePanel === "radar";
-  const dedicatedWorkspaceOpen = studyFlowOpen || radarOpen;
+  const dedicatedWorkspaceOpen = radarOpen;
 
   const returnToChat = useCallback(() => {
     setActivePanel((panel) => panel === "studyflow" || panel === "radar" ? "learning" : panel);
@@ -331,12 +332,12 @@ export default function AtlasWorkspace() {
     if (panel === "radar" && !radarEnabled) return;
     setActivePanel(panel);
     setFocusMode(false);
-    if (panel === "studyflow" || panel === "radar") {
+    if (panel === "radar") {
       setMobileDrawer(null);
       return;
     }
     setContextOpen(true);
-    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+    if (typeof window !== "undefined" && window.matchMedia(panel === "studyflow" ? "(max-width: 1279px)" : "(max-width: 1023px)").matches) {
       setMobileDrawer("context");
     } else {
       setMobileDrawer(null);
@@ -447,12 +448,12 @@ export default function AtlasWorkspace() {
   });
 
   const studyFlowWorkspace = (
-    <section aria-label="StudyFlow workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
-        <header className="border-b border-atlas-border pb-5">
-          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas learning workspace</p>
-          <h1 className="mt-2 text-2xl font-semibold text-atlas-foreground sm:text-3xl">StudyFlow</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Set your direction, follow your roadmap, practise skills and review your progress.</p>
+    <section aria-label="StudyFlow in Atlas" className="min-w-0">
+      <div className="w-full min-w-0 space-y-4">
+        <header className="border-b border-atlas-border pb-3">
+          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Your learning plan</p>
+          <h2 className="mt-1 text-xl font-semibold text-atlas-foreground">StudyFlow</h2>
+          <p className="mt-2 text-xs leading-5 text-atlas-muted">Follow your roadmap and practise skills without leaving your Atlas conversation.</p>
         </header>
         <div className="min-w-0 space-y-6 break-words">
           {user && learningTrack && learningPilotAccess !== "hidden" && (
@@ -510,16 +511,15 @@ export default function AtlasWorkspace() {
     <section aria-label="Atlas Radar workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
       <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
         <header className="border-b border-atlas-border pb-5">
-          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas Elite workspace</p>
+          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas Pro · Discover</p>
           <h1 className="mt-2 text-2xl font-semibold text-atlas-foreground sm:text-3xl">Atlas Radar</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Explore practical opportunities, identify skill gaps and plan your next experiment.</p>
-          <p className="mt-2 text-xs text-atlas-muted">Curated opportunity signals, not live market data. No AI credits or location permissions required.</p>
+          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Discover relevant news, learn how money works and turn ideas into practical learning steps.</p>
         </header>
         {atlasTierLoading || authLoading || subscriptionLoading ? (
           <p role="status" className="text-sm text-atlas-muted">Checking Radar access…</p>
         ) : atlasTier !== "elite" ? (
           <section className="space-y-3 rounded-xl border border-atlas-border p-5">
-            <h2 className="text-base font-semibold text-atlas-foreground">Atlas Radar is an Elite feature</h2>
+            <h2 className="text-base font-semibold text-atlas-foreground">Atlas Radar is a Pro feature</h2>
             <p className="text-sm leading-6 text-atlas-muted">Upgrade to explore opportunities and practical experiments tailored to your learning path.</p>
             <Button asChild><Link to="/pricing">View plans</Link></Button>
           </section>
@@ -529,7 +529,7 @@ export default function AtlasWorkspace() {
             <Button asChild variant="outline"><Link to="/paths">Explore learning paths</Link></Button>
           </section>
         ) : (
-          <AtlasOpportunityPanel key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} />
+          <AtlasRadarDiscover key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} onPrompt={preparePrompt} />
         )}
       </div>
     </section>
@@ -546,6 +546,7 @@ export default function AtlasWorkspace() {
       xp={phases.xp.total}
       level={phases.level.level}
       streak={progress.streakCurrent}
+      studyFlowContent={studyFlowOpen && !accessLocked && !atlasTierLoading && !authLoading && !subscriptionLoading ? studyFlowWorkspace : undefined}
       onSelectPanel={(panel) => {
         if (panel === "studyflow" || panel === "radar") openContextPanel(panel);
         else setActivePanel(panel);
@@ -591,8 +592,8 @@ export default function AtlasWorkspace() {
               </Button>
               <AtlasOrb state={orbState} size="compact" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-atlas-foreground">{radarOpen ? "Atlas Radar" : studyFlowOpen ? "StudyFlow" : "Atlas 3.0"}</p>
-                <p className="hidden truncate text-xs text-atlas-muted sm:block">{radarOpen ? "Your opportunity workspace" : studyFlowOpen ? "Your personal learning workspace" : "Learn. Build. Become."}</p>
+                <p className="truncate text-sm font-semibold text-atlas-foreground">{radarOpen ? "Atlas Radar" : "Atlas 3.0"}</p>
+                <p className="hidden truncate text-xs text-atlas-muted sm:block">{radarOpen ? "Discover. Understand. Act." : "Learn. Build. Become."}</p>
               </div>
             </div>
 
@@ -628,7 +629,7 @@ export default function AtlasWorkspace() {
                   size="icon"
                   className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
                   onClick={() => {
-                    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+                    if (typeof window !== "undefined" && window.matchMedia(studyFlowOpen ? "(max-width: 1279px)" : "(max-width: 1023px)").matches) {
                       setMobileDrawer("context");
                       return;
                     }
@@ -662,8 +663,6 @@ export default function AtlasWorkspace() {
                 </div>
               ) : radarOpen ? (
                 radarWorkspace
-              ) : studyFlowOpen ? (
-                studyFlowWorkspace
               ) : (
                 <AtlasConversation
                   messages={messages}
@@ -691,9 +690,9 @@ export default function AtlasWorkspace() {
               {!dedicatedWorkspaceOpen && !focusMode && contextOpen && (
                 <motion.div
                   key="atlas-context-panel"
-                  className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
+                  className={`atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden ${studyFlowOpen ? "xl:flex" : "lg:flex"}`}
                   initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: 336, opacity: 1 }}
+                  animate={{ width: studyFlowOpen ? 480 : 336, opacity: 1 }}
                   exit={{ width: 0, opacity: 0 }}
                   transition={panelTransition}
                 >
@@ -716,7 +715,7 @@ export default function AtlasWorkspace() {
       </Sheet>
 
       <Sheet open={mobileDrawer === "context"} onOpenChange={(open) => setMobileDrawer(open ? "context" : null)}>
-        <SheetContent side="right" className="atlas-workspace w-[min(92vw,22rem)] border-atlas-border bg-atlas-sidebar p-0 text-atlas-foreground sm:max-w-none">
+        <SheetContent side="right" className={`atlas-workspace ${studyFlowOpen ? "w-[min(96vw,32rem)]" : "w-[min(92vw,22rem)]"} border-atlas-border bg-atlas-sidebar p-0 text-atlas-foreground sm:max-w-none`}>
           <SheetTitle className="sr-only">Atlas learning context</SheetTitle>
           <SheetDescription className="sr-only">Your real learning path, progress, and contextual tools.</SheetDescription>
           <div className="h-full min-h-0">{contextPanel}</div>
