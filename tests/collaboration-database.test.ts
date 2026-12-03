@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "../src/integrations/supabase/types";
+import type { DatabaseWithLocalMigrations as Database } from "../src/integrations/supabase/migrationClient";
 
 const localUrl = process.env.COLLAB_LOCAL_SUPABASE_URL;
 const anonKey = process.env.COLLAB_LOCAL_SUPABASE_ANON_KEY;
@@ -86,7 +86,7 @@ test(
     const createTeam = async (client: SupabaseClient<Database>, name: string) => {
       const result = await client.rpc("create_team", {
         _name: name,
-        _is_discoverable: false,
+        _is_discoverable: true,
       });
       const teamId = requireData(result.data, result.error);
       createdTeamIds.push(teamId);
@@ -125,6 +125,11 @@ test(
 
     const accept = (user: { client: SupabaseClient<Database> }, invitationId: string) =>
       user.client.rpc("accept_team_invitation", { _invitation_id: invitationId });
+    const apply = (client: SupabaseClient<Database>, teamId: string) => client.rpc("submit_team_application", {
+      _team_id: teamId, _preferred_role: "Developer", _skills: ["Testing"], _experience_level: "beginner",
+      _intended_contribution: "Help the team", _motivation: "Learn together", _portfolio_url: null,
+      _project_experience: "", _availability: "",
+    });
 
     try {
       const teamId = await createTeam(owner, `Capacity ${testRun}`);
@@ -135,10 +140,7 @@ test(
         createInvitation(teamId, inviteeOne.id),
         createInvitation(teamId, inviteeTwo.id),
       ]);
-      const { data: requestId, error: requestError } = await requester.client.rpc(
-        "request_to_join_team",
-        { _team_id: teamId },
-      );
+      const { data: requestId, error: requestError } = await apply(requester.client, teamId);
       assert.ifError(requestError);
       assert.ok(requestId);
       assert.equal(await activeCount(teamId), 24, "pending invitations and requests reserve no slots");
@@ -189,10 +191,7 @@ test(
       const mixedRaceTeam = await createTeam(owner, `Mixed admission race ${testRun}`);
       await insertFillers(mixedRaceTeam);
       const mixedInvitation = await createInvitation(mixedRaceTeam, inviteeOne.id);
-      const { data: mixedRequestId, error: mixedRequestError } = await requester.client.rpc(
-        "request_to_join_team",
-        { _team_id: mixedRaceTeam },
-      );
+      const { data: mixedRequestId, error: mixedRequestError } = await apply(requester.client, mixedRaceTeam);
       assert.ifError(mixedRequestError);
       assert.ok(mixedRequestId);
 
@@ -214,9 +213,7 @@ test(
         joinRateTeams.push(await createTeam(owner, `Join rate ${testRun}-${index}`));
       }
       const joinRateResults = await Promise.all(
-        joinRateTeams.map((rateTeamId) => rateActor.client.rpc("request_to_join_team", {
-          _team_id: rateTeamId,
-        })),
+        joinRateTeams.map((rateTeamId) => apply(rateActor.client, rateTeamId)),
       );
       assert.equal(joinRateResults.filter((result) => !result.error).length, 20);
       assert.equal(

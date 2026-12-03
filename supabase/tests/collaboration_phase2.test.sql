@@ -533,7 +533,7 @@ VALUES ('e2100000-0000-4000-8000-000000000002',
   'decline-collaborator@example.test');
 SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-4000-8000-000000000005', true);
 SELECT set_config('test.phase2_cross_request_id',
-  public.submit_team_application(current_setting('test.phase2_cross_team_id')::uuid, 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL)::text, true);
+  public.submit_team_application(current_setting('test.phase2_cross_team_id')::uuid, 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL)::text, true);
 SELECT set_config('request.jwt.claim.sub', 'e2000000-0000-4000-8000-000000000001', true);
 SET LOCAL ROLE authenticated;
 SELECT lives_ok(

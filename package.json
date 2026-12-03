@@ -11,7 +11,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "test:atlas": "tsx --test tests/atlas-core.test.ts",
-    "test:collaboration": "tsx --test tests/collaboration-database.test.ts tests/collaboration-workspaces.test.ts",
+    "test:collaboration": "tsx --test tests/collaboration-database.test.ts tests/collaboration-workspaces.test.ts tests/collaboration-recruitment.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {

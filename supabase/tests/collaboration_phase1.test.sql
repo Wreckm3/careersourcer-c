@@ -143,7 +143,7 @@ SELECT set_config(
   true
 );
 SELECT lives_ok(
-  $$ SELECT public.submit_team_application((SELECT team_id FROM collaboration_test_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL) $$,
+  $$ SELECT public.submit_team_application((SELECT team_id FROM collaboration_test_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL) $$,
   'a join request can be submitted while the team is full'
 );
 CREATE TEMP TABLE collaboration_test_request AS
@@ -244,13 +244,13 @@ SELECT set_config(
   true
 );
 SELECT lives_ok(
-  $$ SELECT public.submit_team_application(team_id, 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL)
+  $$ SELECT public.submit_team_application(team_id, 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL)
      FROM collaboration_test_rate_teams WHERE slot <= 19 $$,
   'a requester may submit up to twenty requests in 24 hours'
 );
 SELECT throws_ok(
   $$ SELECT public.submit_team_application(
-       (SELECT team_id FROM collaboration_test_rate_teams WHERE slot = 20), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
+       (SELECT team_id FROM collaboration_test_rate_teams WHERE slot = 20), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL
      ) $$,
   'P0001',
   'JOIN_REQUEST_RATE_LIMIT',
@@ -494,7 +494,7 @@ SELECT set_config(
 );
 CREATE TEMP TABLE collaboration_test_competing_request AS
 SELECT public.submit_team_application(
-  (SELECT team_id FROM collaboration_test_invitation_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
+  (SELECT team_id FROM collaboration_test_invitation_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL
 ) AS request_id;
 
 SELECT set_config(
@@ -579,7 +579,7 @@ SELECT set_config(
 );
 CREATE TEMP TABLE collaboration_test_competing_request_two AS
 SELECT public.submit_team_application(
-  (SELECT team_id FROM collaboration_test_request_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
+  (SELECT team_id FROM collaboration_test_request_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', 'Learn together', NULL
 ) AS request_id;
 
 SELECT set_config(

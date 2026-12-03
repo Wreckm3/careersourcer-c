@@ -114,6 +114,10 @@ type LocalTables = {
     required_skills: string[];
     recruitment_roles: string[];
     recruitment_open: boolean;
+    learning_branch: string;
+    public_project_summary: string;
+    experience_requirements: string[];
+    application_instructions: string;
     collaboration_version: number;
     created_at: string;
   }, "name">;
@@ -143,6 +147,9 @@ type LocalTables = {
     skills: string[];
     experience_level: string;
     intended_contribution: string;
+    motivation: string;
+    project_experience: string;
+    availability: string;
     portfolio_url: string | null;
     status: LocalEnums["team_join_request_status"];
     created_at: string;
@@ -371,12 +378,20 @@ type LocalFunctions = {
     Returns: string;
   };
   submit_team_application: {
-    Args: { _team_id: string; _preferred_role: string; _skills: string[]; _experience_level: string; _intended_contribution: string; _portfolio_url: string | null };
+    Args: { _team_id: string; _preferred_role: string; _skills: string[]; _experience_level: string; _intended_contribution: string; _motivation: string; _portfolio_url: string | null; _project_experience: string; _availability: string };
     Returns: string;
   };
   update_team_recruitment: {
-    Args: { _team_id: string; _description: string; _required_skills: string[]; _recruitment_roles: string[]; _recruitment_open: boolean };
+    Args: { _team_id: string; _description: string; _required_skills: string[]; _recruitment_roles: string[]; _recruitment_open: boolean; _learning_branch: string; _public_project_summary: string; _experience_requirements: string[]; _application_instructions: string };
     Returns: undefined;
+  };
+  get_team_application_usernames: {
+    Args: { _team_id: string };
+    Returns: { request_id: string; username: string | null }[];
+  };
+  get_my_team_application_names: {
+    Args: Record<PropertyKey, never>;
+    Returns: { request_id: string; team_name: string }[];
   };
   withdraw_team_join_request: {
     Args: { _request_id: string };

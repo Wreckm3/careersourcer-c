@@ -12,7 +12,7 @@ export default function CollaborationHub() {
   const tab = requested === "discover" || requested === "applications" ? requested : "workspaces";
   const people = params.get("view") === "people";
   const select = (next: string, view?: string) => setParams(view ? { tab: next, view } : { tab: next });
-  return <main className="flex h-[100dvh] min-h-0 flex-col bg-background text-foreground">
+  return <main className="dark flex h-[100dvh] min-h-0 flex-col bg-background text-foreground">
     <header className="shrink-0 border-b border-border px-4 pt-3 sm:px-6">
       <h1 className="text-lg font-semibold">Collaboration Hub</h1>
       <nav aria-label="Collaboration Hub" className="mt-2 flex gap-5 overflow-x-auto">
@@ -20,9 +20,9 @@ export default function CollaborationHub() {
       </nav>
     </header>
     <div className="min-h-0 flex-1 overflow-y-auto">
-      {tab === "workspaces" ? <CollaborationWorkspace embedded /> : loading ? <p role="status" className="p-6 text-sm text-muted-foreground">Loading…</p> : !user ? <div className="p-6 text-sm">Please <a className="text-primary underline" href="/auth?next=%2Fcollaboration">sign in</a> to use the Collaboration Hub.</div> : tab === "applications" ? <RecruitmentApplications userId={user.id} onOpenWorkspaces={() => select("workspaces")} /> : <>
+      {tab === "workspaces" ? <CollaborationWorkspace key={user?.id} embedded /> : loading ? <p role="status" className="p-6 text-sm text-muted-foreground">Loading…</p> : !user ? <div className="p-6 text-sm">Please <a className="text-primary underline" href="/auth?next=%2Fcollaboration">sign in</a> to use the Collaboration Hub.</div> : tab === "applications" ? <RecruitmentApplications key={user.id} userId={user.id} onOpenWorkspaces={() => select("workspaces")} /> : <>
         <nav aria-label="Discover" className="flex gap-4 px-5 pt-4"><button type="button" onClick={() => select('discover')} aria-pressed={!people} className={!people ? 'font-semibold text-primary' : 'text-muted-foreground'}>Teams</button><button type="button" onClick={() => select('discover', 'people')} aria-pressed={people} className={people ? 'font-semibold text-primary' : 'text-muted-foreground'}>People</button></nav>
-        {people ? <Pool embedded /> : <RecruitmentDiscover userId={user.id} />}
+        {people ? <Pool embedded /> : <RecruitmentDiscover key={user.id} userId={user.id} />}
       </>}
     </div>
   </main>;

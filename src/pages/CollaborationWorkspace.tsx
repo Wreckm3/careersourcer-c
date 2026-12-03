@@ -231,14 +231,6 @@ export default function CollaborationWorkspace({ embedded = false }: { embedded?
     const { error } = await supabase.rpc("decline_team_invitation", { _invitation_id: invitationId });
     if (error) throw error;
   }, "Invitation declined");
-  const approveJoin = (requestId: string) => runAction(async () => {
-    const { error } = await supabase.rpc("approve_team_join_request", { _request_id: requestId });
-    if (error) throw error;
-  }, "Member added");
-  const declineJoin = (requestId: string) => runAction(async () => {
-    const { error } = await supabase.rpc("decline_team_join_request", { _request_id: requestId });
-    if (error) throw error;
-  }, "Join request declined");
   const changeRole = (member: TeamMember, role: "admin" | "member") => runAction(async () => {
     const { error } = await supabase.rpc("set_team_member_role", {
       _team_id: teamId,
@@ -345,34 +337,26 @@ export default function CollaborationWorkspace({ embedded = false }: { embedded?
                           _required_skills: parseRecruitmentList(String(form.get("skills") ?? "")),
                           _recruitment_roles: parseRecruitmentList(String(form.get("roles") ?? "")),
                           _recruitment_open: form.get("open") === "on",
+                          _learning_branch: String(form.get("branch") ?? "").trim(),
+                          _public_project_summary: String(form.get("summary") ?? "").trim(),
+                          _experience_requirements: form.getAll("experience").map(String),
+                          _application_instructions: String(form.get("instructions") ?? "").trim(),
                         });
                         if (error) throw error;
                       }, "Recruitment settings updated");
                     }}>
                       <label className="text-xs">Team description<textarea name="description" defaultValue={activeTeam.description} maxLength={1000} className={fieldClass} rows={3} /></label>
+                      <label className="text-xs">Learning branch or industry<input name="branch" defaultValue={activeTeam.learning_branch} maxLength={80} className={fieldClass} /></label>
+                      <label className="text-xs">Public project summary<textarea name="summary" defaultValue={activeTeam.public_project_summary} maxLength={1000} className={fieldClass} rows={3} /></label>
                       <label className="text-xs">Required skills, comma separated<input name="skills" defaultValue={activeTeam.required_skills.join(", ")} className={fieldClass} /></label>
                       <label className="text-xs">Recruitment roles, comma separated<input name="roles" defaultValue={activeTeam.recruitment_roles.join(", ")} className={fieldClass} /></label>
+                      <fieldset><legend className="text-xs">Accepted experience levels</legend><div className="mt-2 flex flex-wrap gap-3">{["beginner", "intermediate", "advanced"].map(level => <label key={level} className="flex items-center gap-1 text-xs capitalize"><input type="checkbox" name="experience" value={level} defaultChecked={activeTeam.experience_requirements.includes(level)} />{level}</label>)}</div></fieldset>
+                      <label className="text-xs">Application instructions<textarea name="instructions" defaultValue={activeTeam.application_instructions} maxLength={1000} className={fieldClass} rows={2} /></label>
                       <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="open" defaultChecked={activeTeam.recruitment_open} /> Accept applications</label>
                       <button disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">Save recruitment settings</button>
                     </form>
                   </details>}
-                  {!!teamData?.joinRequests.length && manager && (
-                    <div className="mt-5 border-t border-border pt-4">
-                      <h3 className="mb-2 text-sm font-bold">Join requests</h3>
-                      <div className="space-y-2">
-                        {teamData.joinRequests.map((request) => (
-                          <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3 text-sm">
-                            <span>Applicant {teamData.joinRequests.findIndex(item => item.id === request.id) + 1}</span>
-                            <div className="w-full space-y-1 break-words text-xs text-muted-foreground"><p>Role: {request.preferred_role || "Not provided"} · Experience: {request.experience_level || "Not provided"}</p><p>Skills: {request.skills.join(", ") || "Not provided"}</p><p>Contribution: {request.intended_contribution || "Not provided"}</p>{request.portfolio_url && <a href={request.portfolio_url} target="_blank" rel="noopener noreferrer" className="text-primary underline">Portfolio</a>}</div>
-                            <div className="flex gap-2">
-                              <button disabled={busy} onClick={() => void approveJoin(request.id)} className="font-semibold text-primary">Approve</button>
-                              <button disabled={busy} onClick={() => void declineJoin(request.id)} className="text-muted-foreground">Decline</button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  {!!teamData?.joinRequests.length && manager && <p className="mt-4 text-sm"><Link to="/collaboration?tab=applications&view=incoming" className="text-primary underline">Review incoming applications</Link></p>}
                   {!!teamData?.invitations.length && manager && (
                     <div className="mt-5 border-t border-border pt-4">
                       <h3 className="mb-2 text-sm font-bold">Pending invitations</h3>
