@@ -125,7 +125,7 @@ export function AtlasStudyFlowPanel({
         <div className="flex items-start gap-2">
           <Compass className="mt-0.5 h-4 w-4 shrink-0 text-atlas-accent" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-atlas-foreground">{roadmap ? "Resume your StudyFlow" : `Discover ${branchTitle}`}</p>
+            <p className="text-sm font-semibold text-atlas-foreground">{roadmap ? "Your approved learning plan" : `Discover ${branchTitle}`}</p>
             <p className="mt-1 text-xs leading-5 text-atlas-muted">
               {roadmap
                 ? "Your approved roadmap and submitted evidence stay saved when you return."
@@ -214,7 +214,7 @@ export function AtlasStudyFlowPanel({
           onChange={(event) => setGoal(event.target.value)}
           maxLength={1200}
           placeholder={roadmap ? "Tell Atlas what changed or what you want to improve." : `What would you like to explore in ${branchTitle}?`}
-          aria-label="StudyFlow goal or revision"
+          aria-label="Learning goal or revision"
         />
         <Button
           type="button"
@@ -224,7 +224,7 @@ export function AtlasStudyFlowPanel({
           onClick={() => onGenerate(roadmap ? "revise" : "generate", goal.trim())}
         >
           {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
-          {roadmap ? "Propose a roadmap revision" : "Ask Atlas to design my StudyFlow"}
+          {roadmap ? "Propose a roadmap revision" : "Create my learning plan"}
         </Button>
         <p className="text-[11px] leading-4 text-atlas-muted">This uses your existing metered Atlas request and saves a draft for your approval.</p>
       </section>

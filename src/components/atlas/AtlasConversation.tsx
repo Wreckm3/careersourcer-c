@@ -26,13 +26,14 @@ export interface AtlasConversationProps {
   onModeChange: (mode: AtlasResponseMode) => void;
   onPreparePrompt: (prompt: string) => void;
   onRetry?: () => void;
+  learningContent?: ReactNode;
 }
 
 const starterCards = [
   {
-    label: "Teach me something",
-    description: "Make a useful concept click.",
-    prompt: "Teach me one useful concept for my current learning path, then check my understanding.",
+    label: "Continue learning",
+    description: "Pick up from your learning plan.",
+    prompt: "Continue teaching me from my current learning plan. Help me identify the next step and practise it.",
   },
   {
     label: "Build with me",
@@ -201,6 +202,7 @@ export function AtlasConversation({
   onModeChange,
   onPreparePrompt,
   onRetry,
+  learningContent,
 }: AtlasConversationProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -312,6 +314,7 @@ export function AtlasConversation({
                 ))}
               </div>
 
+              {learningContent && <div className="mt-5 w-full text-left">{learningContent}</div>}
               {error && <ConversationError error={error} canUpgrade={errorCanUpgrade} onRetry={onRetry} />}
             </motion.div>
           ) : (
@@ -356,6 +359,7 @@ export function AtlasConversation({
                   </AtlasMessageMotion>
                 );
               })}
+              {learningContent && <div className="w-full max-w-2xl">{learningContent}</div>}
               {error && <ConversationError error={error} canUpgrade={errorCanUpgrade} onRetry={onRetry} />}
             </motion.div>
           )}

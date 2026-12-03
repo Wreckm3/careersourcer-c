@@ -40,7 +40,9 @@ test("financial lessons include practice, examples and official sources", () => 
 test("workspace keeps chat mounted during StudyFlow and preserves existing scope guard", () => {
   const source = readFileSync("src/pages/AtlasWorkspace.tsx", "utf8");
   assert.match(source, /const dedicatedWorkspaceOpen = radarOpen;/);
-  assert.match(source, /studyFlowContent=\{studyFlowOpen && !accessLocked/);
+  assert.match(source, /learningContent=\{studyFlowReady && currentStudyFlowScope && studyFlowBranchId && !accessLocked/);
+  assert.match(source, /<AtlasLearningCard key=\{currentStudyFlowScope\}/);
+  assert.doesNotMatch(source, /studyFlowContent=/);
   assert.match(source, /key=\{currentStudyFlowScope!\}/);
   assert.match(source, /\) : radarOpen \? \(\s*radarWorkspace\s*\) : \(\s*<AtlasConversation/);
   assert.match(source, /<AtlasRadarDiscover key=/);

@@ -39,6 +39,8 @@ import {
   type AtlasStudyProfile,
 } from "@/lib/atlas/studyFlow";
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
+import { AtlasLearningCard } from "@/components/atlas/AtlasLearningCard";
+import { detectLearningIntent, roadmapRequest } from "@/lib/atlas/nativeLearning";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasRadarDiscover } from "@/components/atlas/AtlasRadarDiscover";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
@@ -227,9 +229,13 @@ export default function AtlasWorkspace() {
     }, "Your learner profile could not be saved.");
   }, [runStudyFlowOperation, studyFlowUserId]);
 
-  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string) => {
+  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string, chatRequest?: string) => {
     if (!studyFlowBranchId || streaming) return;
     await runStudyFlowOperation(async current => {
+      if (chatRequest && current()) {
+        setMessages(previous => [...previous, { role: "user", content: chatRequest }]);
+        setDraft("");
+      }
       const result = await generateAtlasStudyFlow(operation, instruction);
       if (!current()) return;
       setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
@@ -310,13 +316,12 @@ export default function AtlasWorkspace() {
     sidebarPanelRef.current?.toggleAttribute("inert", focusMode);
   }, [focusMode]);
 
-  const studyFlowOpen = activePanel === "studyflow";
   const radarEnabled = import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
   const radarOpen = radarEnabled && activePanel === "radar";
   const dedicatedWorkspaceOpen = radarOpen;
 
   const returnToChat = useCallback(() => {
-    setActivePanel((panel) => panel === "studyflow" || panel === "radar" ? "learning" : panel);
+    setActivePanel((panel) => panel === "radar" ? "learning" : panel);
     setMobileDrawer(null);
   }, []);
 
@@ -337,7 +342,7 @@ export default function AtlasWorkspace() {
       return;
     }
     setContextOpen(true);
-    if (typeof window !== "undefined" && window.matchMedia(panel === "studyflow" ? "(max-width: 1279px)" : "(max-width: 1023px)").matches) {
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
       setMobileDrawer("context");
     } else {
       setMobileDrawer(null);
@@ -361,7 +366,25 @@ export default function AtlasWorkspace() {
   const send = useCallback(async (input: string, retryPrompt?: string) => {
     const rawInput = retryPrompt ?? input;
     const trimmed = rawInput.trim();
-    if (!trimmed || streaming || !controllerContext || accessLocked) return;
+    if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked) return;
+
+    const requestedRoadmap = !retryPrompt ? roadmapRequest(trimmed) : null;
+    if (requestedRoadmap && studyFlowBranchId) {
+      if (!studyFlowReady || studyFlowError) {
+        setMessages(previous => [...previous, { role: "user", content: trimmed }]);
+        setError({ message: "Your saved learning plan is unavailable. Restore it before creating a new proposal, then send your request again." });
+        return;
+      }
+      if (studyFlow?.proposed_roadmap) {
+        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: "You already have a saved proposal. Review it below before requesting another. Your approved roadmap has not changed." }]);
+        setDraft("");
+        return;
+      }
+      setError(null);
+      setLastFailedPrompt(null);
+      await handleGenerateStudyFlow(studyFlow?.active_roadmap ? "revise" : "generate", trimmed, trimmed);
+      return;
+    }
 
     const prompt = retryPrompt ?? MODE_PREFIXES[mode](trimmed);
     setError(null);
@@ -394,7 +417,7 @@ export default function AtlasWorkspace() {
     } finally {
       setStreaming(false);
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, mode, streaming, mentorStyle, mentorStyleEnabled]);
+  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, mode, streaming, mentorStyle, mentorStyleEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt, lastFailedPrompt);
@@ -447,14 +470,9 @@ export default function AtlasWorkspace() {
     signedIn: Boolean(user),
   });
 
-  const studyFlowWorkspace = (
-    <section aria-label="StudyFlow in Atlas" className="min-w-0">
+  const learningDetails = (
+    <section aria-label="Learning resources in Atlas" className="min-w-0">
       <div className="w-full min-w-0 space-y-4">
-        <header className="border-b border-atlas-border pb-3">
-          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Your learning plan</p>
-          <h2 className="mt-1 text-xl font-semibold text-atlas-foreground">StudyFlow</h2>
-          <p className="mt-2 text-xs leading-5 text-atlas-muted">Follow your roadmap and practise skills without leaving your Atlas conversation.</p>
-        </header>
         <div className="min-w-0 space-y-6 break-words">
           {user && learningTrack && learningPilotAccess !== "hidden" && (
             <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
@@ -546,9 +564,8 @@ export default function AtlasWorkspace() {
       xp={phases.xp.total}
       level={phases.level.level}
       streak={progress.streakCurrent}
-      studyFlowContent={studyFlowOpen && !accessLocked && !atlasTierLoading && !authLoading && !subscriptionLoading ? studyFlowWorkspace : undefined}
       onSelectPanel={(panel) => {
-        if (panel === "studyflow" || panel === "radar") openContextPanel(panel);
+        if (panel === "radar") openContextPanel(panel);
         else setActivePanel(panel);
       }}
       onClose={() => {
@@ -598,15 +615,7 @@ export default function AtlasWorkspace() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="text-atlas-accent hover:bg-atlas-surface hover:text-atlas-foreground"
-                onClick={dedicatedWorkspaceOpen ? returnToChat : () => openContextPanel("studyflow")}
-              >
-                {dedicatedWorkspaceOpen ? "Atlas Chat" : "StudyFlow"}
-              </Button>
+              {radarOpen && <Button type="button" variant="ghost" size="sm" onClick={returnToChat}>Atlas Chat</Button>}
               <Button
                 type="button"
                 variant="ghost"
@@ -629,7 +638,7 @@ export default function AtlasWorkspace() {
                   size="icon"
                   className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
                   onClick={() => {
-                    if (typeof window !== "undefined" && window.matchMedia(studyFlowOpen ? "(max-width: 1279px)" : "(max-width: 1023px)").matches) {
+                    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
                       setMobileDrawer("context");
                       return;
                     }
@@ -669,7 +678,17 @@ export default function AtlasWorkspace() {
                   draft={draft}
                   onDraftChange={setDraft}
                   onSubmit={() => void send(draft)}
-                  streaming={streaming}
+                  streaming={streaming || studyFlowBusy}
+                  learningContent={studyFlowReady && currentStudyFlowScope && studyFlowBranchId && !accessLocked && (studyFlow?.proposed_roadmap || detectLearningIntent(messages, mode)) ? (
+                    <AtlasLearningCard key={currentStudyFlowScope} flow={studyFlow} evidence={studyEvidence} assessments={studyAssessments}
+                      busy={studyFlowBusy || streaming} error={studyFlowError} onPrompt={preparePrompt} onApprove={() => void handleApproveStudyFlow()}>
+                      {learningDetails}
+                    </AtlasLearningCard>
+                  ) : studyFlowBranchId && detectLearningIntent(messages, mode) && !studyFlowReady ? (
+                    <div className="rounded-xl border border-atlas-border p-3 text-sm text-atlas-muted" role="status">
+                      {studyFlowError ? <><p>Your learning plan could not be loaded.</p><Button size="sm" variant="outline" onClick={() => setStudyFlowRetry(n => n + 1)}>Retry loading your plan</Button></> : <p>Loading your saved learning plan…</p>}
+                    </div>
+                  ) : undefined}
                   error={error?.message ?? null}
                   errorCanUpgrade={Boolean(error?.upgrade)}
                   accessLocked={false}
@@ -690,9 +709,9 @@ export default function AtlasWorkspace() {
               {!dedicatedWorkspaceOpen && !focusMode && contextOpen && (
                 <motion.div
                   key="atlas-context-panel"
-                  className={`atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden ${studyFlowOpen ? "xl:flex" : "lg:flex"}`}
+                  className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
                   initial={{ width: 0, opacity: 0 }}
-                  animate={{ width: studyFlowOpen ? 480 : 336, opacity: 1 }}
+                  animate={{ width: 336, opacity: 1 }}
                   exit={{ width: 0, opacity: 0 }}
                   transition={panelTransition}
                 >
@@ -715,7 +734,7 @@ export default function AtlasWorkspace() {
       </Sheet>
 
       <Sheet open={mobileDrawer === "context"} onOpenChange={(open) => setMobileDrawer(open ? "context" : null)}>
-        <SheetContent side="right" className={`atlas-workspace ${studyFlowOpen ? "w-[min(96vw,32rem)]" : "w-[min(92vw,22rem)]"} border-atlas-border bg-atlas-sidebar p-0 text-atlas-foreground sm:max-w-none`}>
+        <SheetContent side="right" className="atlas-workspace w-[min(92vw,22rem)] border-atlas-border bg-atlas-sidebar p-0 text-atlas-foreground sm:max-w-none">
           <SheetTitle className="sr-only">Atlas learning context</SheetTitle>
           <SheetDescription className="sr-only">Your real learning path, progress, and contextual tools.</SheetDescription>
           <div className="h-full min-h-0">{contextPanel}</div>
