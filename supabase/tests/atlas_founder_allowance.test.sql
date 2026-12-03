@@ -22,7 +22,11 @@ VALUES
    (date_trunc('month',now() AT TIME ZONE 'UTC')+interval '2 months') AT TIME ZONE 'UTC','month',3),
  (current_setting('test.founder_allowance_ordinary_id')::uuid,'builder','active','stripe',
    (date_trunc('month',now() AT TIME ZONE 'UTC')-interval '1 month') AT TIME ZONE 'UTC',
-   (date_trunc('month',now() AT TIME ZONE 'UTC')+interval '2 months') AT TIME ZONE 'UTC','month',3);
+   (date_trunc('month',now() AT TIME ZONE 'UTC')+interval '2 months') AT TIME ZONE 'UTC','month',3)
+ON CONFLICT (user_id) DO UPDATE SET
+  tier=EXCLUDED.tier,status=EXCLUDED.status,provider=EXCLUDED.provider,
+  current_period_start=EXCLUDED.current_period_start,current_period_end=EXCLUDED.current_period_end,
+  billing_interval=EXCLUDED.billing_interval,billing_interval_count=EXCLUDED.billing_interval_count;
 
 SELECT set_config('request.jwt.claim.sub',current_setting('test.founder_allowance_free_id'),true);
 SELECT is(
