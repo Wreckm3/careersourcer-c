@@ -5,6 +5,7 @@ on:
     branches:
       - database-test
       - "test/**"
+      - fix/atlas-founder-entitlement-ui
   pull_request:
     branches:
       - database-test
@@ -25,6 +26,7 @@ jobs:
       ${{
         github.event_name != 'workflow_dispatch' ||
         github.ref_name == 'database-test' ||
+        github.ref_name == 'fix/atlas-founder-entitlement-ui' ||
         startsWith(github.ref_name, 'test/')
       }}
     runs-on: ubuntu-latest
@@ -161,7 +163,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v psql >/dev/null || { echo "PostgreSQL client is required for concurrency tests."; exit 1; }
-          npx tsx --test tests/atlas-trusted-assessment-concurrency.test.ts 2>&1 | tee /tmp/atlas-concurrency.log
+          npx tsx --test tests/atlas-trusted-assessment-concurrency.test.ts tests/atlas-allowance-concurrency.test.ts 2>&1 | tee /tmp/atlas-concurrency.log
           if grep -Eiq '# SKIP|# skipped [1-9][0-9]*|# tests 0' /tmp/atlas-concurrency.log; then
             echo "Required trusted assessment concurrency tests were skipped."
             exit 1

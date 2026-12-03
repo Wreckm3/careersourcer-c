@@ -440,7 +440,9 @@ export default function AtlasWorkspace() {
       collapsed={sidebarCollapsed}
       email={user.email ?? ""}
       name={getLearnerName(user)}
-      tier={PLANS[subscriptionTier].name}
+      tier={PLANS[atlasTier].name}
+      tierLoading={atlasTierLoading}
+      isFounder={isFounder}
       recentMessages={historyMessages}
       currentMessages={messages}
       activePanel={activePanel}
