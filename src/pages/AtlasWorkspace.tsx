@@ -527,12 +527,8 @@ export default function AtlasWorkspace() {
 
   const radarWorkspace = (
     <section aria-label="Atlas Radar workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-      <div className="mx-auto w-full max-w-5xl space-y-6 px-4 py-6 sm:px-8 sm:py-8">
-        <header className="border-b border-atlas-border pb-5">
-          <p className="text-xs font-medium uppercase tracking-wider text-atlas-accent">Atlas Pro · Discover</p>
-          <h1 className="mt-2 text-2xl font-semibold text-atlas-foreground sm:text-3xl">Atlas Radar</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-atlas-muted">Discover relevant news, learn how money works and turn ideas into practical learning steps.</p>
-        </header>
+      <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-0 sm:px-8">
+        <h2 className="sr-only">Atlas Radar</h2>
         {atlasTierLoading || authLoading || subscriptionLoading ? (
           <p role="status" className="text-sm text-atlas-muted">Checking Radar access…</p>
         ) : atlasTier !== "elite" ? (
