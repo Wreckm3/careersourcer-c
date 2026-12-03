@@ -275,6 +275,10 @@ SELECT throws_ok(
   'the database trigger also rejects a privileged direct 26th insert'
 );
 
+-- The team was discoverable to accept the structured application above.
+-- Close discovery before verifying the existing private-team RLS assertion.
+SELECT public.update_team((SELECT team_id FROM collaboration_test_team), 'Collaboration Phase 1 Test Team', false);
+
 SELECT set_config(
   'request.jwt.claim.sub',
   (SELECT user_id::text FROM collaboration_test_users WHERE slot = 28),
