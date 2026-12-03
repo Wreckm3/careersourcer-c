@@ -1,7 +1,7 @@
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { UsernameEditor } from "@/components/career/UsernameEditor";
-import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, Paperclip, RefreshCw, Send, Users, PanelLeft, ChevronDown, ListTodo, FolderOpen } from "lucide-react";
+import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, RefreshCw, Users, PanelLeft, ChevronDown, ListTodo, FolderOpen, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useProgress } from "@/hooks/useProgress";
@@ -36,7 +36,8 @@ import {
   type TeamProjectTaskPriority,
 } from "@/lib/collaboration/workspaces";
 import { streamAtlasTeamRecommendation } from "@/lib/atlas/atlasTransport";
-import { AtlasTeamBrief } from "@/components/atlas/AtlasTeamBrief";
+import { CollaborationInfoPanel } from "@/components/collaboration/CollaborationInfoPanel";
+import { CollaborationChat } from "@/components/collaboration/CollaborationChat";
 import { sameBriefScope, type BriefScope } from "@/lib/collaboration/teamBrief";
 
 type TeamHome = Awaited<ReturnType<typeof loadTeamHome>>;
@@ -62,9 +63,24 @@ export default function CollaborationWorkspace() {
   const [home, setHome] = useState<TeamHome | null>(null);
   const [teamData, setTeamData] = useState<TeamWorkspaceData | null>(null);
   const [projectData, setProjectData] = useState<ProjectWorkspaceData | null>(null);
+  const [projectError, setProjectError] = useState(false);
   const [studyFlow, setStudyFlow] = useState<StudyFlowData | null>(null);
   const [teamId, setTeamId] = useState("");
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(() => {
+    try { return localStorage.getItem("collaboration-info-open") !== "false"; } catch { return true; }
+  });
+  const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
+  useEffect(() => {
+    try { localStorage.setItem("collaboration-info-open", String(infoOpen)); } catch { /* Storage may be unavailable. */ }
+  }, [infoOpen]);
+  useEffect(() => {
+    if (!mobileInfoOpen && !groupsOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") { setMobileInfoOpen(false); setGroupsOpen(false); } };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [mobileInfoOpen, groupsOpen]);
   const [projectId, setProjectId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -127,13 +143,14 @@ export default function CollaborationWorkspace() {
   useEffect(() => {
     let active = true;
     const scope = { userId: user?.id ?? "", teamId, projectId };
+    setProjectError(false);
     setProjectData((current) => current && sameBriefScope(current.scope, scope) ? current : null);
     if (!user || !teamId || !projectId || teamMembership?.user_id !== user.id) return () => { active = false; };
     void loadTeamProjectWorkspace(teamId, projectId, user.id).then((data) => {
       if (!active) return;
       setProjectData(data);
     }).catch((error: unknown) => {
-      if (active) toast.error(`Could not load project: ${errorText(error)}`);
+      if (active) { setProjectError(true); toast.error(`Could not load project: ${errorText(error)}`); }
     });
     return () => { active = false; };
   }, [revision, projectId, teamId, teamMembership, user]);
@@ -258,127 +275,22 @@ export default function CollaborationWorkspace() {
     }
   };
   const ProjectWorkspaceView = useMemo(() => ProjectWorkspace, []);
+  const openAttachment = (resource: TeamProjectResource) => {
+    const path = resource.storage_path;
+    if (!path) return;
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) { toast.error("Allow pop-ups to open the attachment."); return; }
+    tab.opener = null;
+    void getProjectAttachmentUrl(path).then((url) => {
+      if (!tab.closed) tab.location.replace(url);
+    }).catch((error: unknown) => {
+      tab.close();
+      toast.error(`Could not open attachment: ${errorText(error)}`);
+    });
+  };
 
-  if (authLoading || loading) {
-    return <div className="min-h-screen flex items-center justify-center bg-background"><LoaderCircle className="h-6 w-6 animate-spin text-primary" /></div>;
-  }
-  if (!user) return null;
-
-  return (
-    <main className="min-h-screen bg-background text-foreground lg:h-[100dvh] lg:overflow-hidden">
-      <div className="mx-auto flex min-h-screen max-w-[1600px] flex-col lg:h-full lg:min-h-0">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link to="/pool" aria-label="Back to Collaboration Pool" title="Back to Collaboration Pool" className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
-            <h1 className="text-lg font-semibold tracking-tight">Messages</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" onClick={() => setGroupsOpen(v => !v)} aria-expanded={groupsOpen} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-muted lg:hidden"><PanelLeft className="h-4 w-4" /> Groups</button>
-            <Link to="/atlas" className="rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground">Atlas</Link>
-          </div>
-        </header>
-
-        <div className="grid min-h-0 flex-1 lg:grid-cols-[280px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
-          <aside className={`${groupsOpen || !activeTeam || !project ? "block" : "hidden"} min-w-0 border-b border-border bg-background p-3 lg:block lg:overflow-y-auto lg:border-b-0 lg:border-r`}>
-        {!!home?.invitations.length && (
-          <section className="border-b border-border p-3" aria-label="Team invitations">
-            <h2 className="mb-3 font-bold">Invitations</h2>
-            <div className="space-y-3">
-              {home.invitations.map((invitation) => (
-                <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 p-3">
-                  <span className="text-sm">{invitationTeamName(invitation)}</span>
-                  <div className="flex gap-2">
-                    <button disabled={busy} onClick={() => void acceptInvitation(invitation.id)} className="rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground">Accept</button>
-                    <button disabled={busy} onClick={() => void declineInvitation(invitation.id)} className="rounded-lg border border-border px-3 py-1.5 text-sm">Decline</button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-
-
-            <UsernameEditor key={user.id} userId={user.id} onSaved={() => setRevision(value => value + 1)} />
-            <details className="my-2 px-3 py-2">
-              <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">+ Create group</summary>
-              <div className="mt-3">
-              <form onSubmit={submitForm(async () => {
-                const id = await createTeam(teamName, teamDiscoverable);
-                setTeamName("");
-                setTeamId(id);
-              }, "Team created")} className="space-y-3">
-                <input className={fieldClass} value={teamName} onChange={(event) => setTeamName(event.target.value)} placeholder="Team name" maxLength={80} required />
-                <label className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <input type="checkbox" checked={teamDiscoverable} onChange={(event) => setTeamDiscoverable(event.target.checked)} />
-                  Show in team discovery
-                </label>
-                <button disabled={busy} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Create team</button>
-              </form>
-              </div>
-            </details>
-            <section className="py-3">
-              <h2 className="mb-2 flex items-center gap-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Users className="h-4 w-4" /> Your groups</h2>
-              {!home?.memberships.length && <p className="text-sm text-muted-foreground">You are not in a team yet. Create one or request to join a discoverable team.</p>}
-              <div className="space-y-2">
-                {home?.memberships.map((membership) => {
-                  const team = teamById.get(membership.team_id);
-                  return (
-                    <button key={membership.team_id} onClick={() => { setTeamId(membership.team_id); setGroupsOpen(false); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-colors ${teamId === membership.team_id ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}>
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-sm font-semibold">{(team?.name ?? "Team").slice(0, 2).toUpperCase()}</span>
-                      <span className="min-w-0"><span className="block truncate font-semibold">{team?.name ?? "Team"}</span><span className="text-xs capitalize text-muted-foreground">{membership.role}</span></span>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-            <details className="border-t border-border px-3 py-3">
-              <summary className="mb-2 cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Discover groups</summary>
-              <div className="space-y-3">
-                {home?.discoverableTeams.filter((team) => !home.memberships.some((member) => member.team_id === team.id)).map((team) => {
-                  const pending = home.joinRequests.find((request) => request.team_id === team.id);
-                  return (
-                    <div key={team.id} className="rounded-xl border border-border p-3">
-                      <p className="font-semibold">{team.name}</p>
-                      {pending
-                        ? <button disabled={busy} onClick={() => void withdrawRequest(pending.id)} className="text-xs font-semibold text-primary">Withdraw request</button>
-                        : <button disabled={busy} onClick={() => void requestMembership(team)} className="text-xs font-semibold text-primary">Request to join</button>}
-                    </div>
-                  );
-                })}
-                {!home?.discoverableTeams.length && <p className="text-sm text-muted-foreground">No discoverable teams are available right now.</p>}
-              </div>
-            </details>
-            {activeTeam && teamMembership && (<>
-                <section className="space-y-2 border-t border-border px-3 py-3">
-                  <div className="space-y-2">
-                    <div>
-                      <h2 className="text-sm font-semibold">Projects</h2>
-                    </div>
-                    <select className={`${fieldClass} max-w-xs`} aria-label="Select team project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                      <option value="">Select a project</option>
-                      {teamData?.projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-                    </select>
-                  </div>
-                  {manager && <details className="rounded-lg border border-border/70 p-2" open={!teamData?.projects.length || undefined}>
-                    <summary className="cursor-pointer text-sm font-semibold">+ New project</summary>
-                    <form onSubmit={submitForm(async () => {
-                    const id = await createTeamProject(teamId, projectDraft.name, projectDraft.description, projectDraft.objectives);
-                    setProjectDraft({ name: "", description: "", objectives: "" });
-                    setProjectId(id);
-                  }, "Project created")} className="mt-2 grid gap-2">
-                    <input className={fieldClass} placeholder="Project name" value={projectDraft.name} onChange={(event) => setProjectDraft({ ...projectDraft, name: event.target.value })} required />
-                    <details className="">
-                      <summary className="cursor-pointer text-xs text-muted-foreground">Optional project details</summary>
-                      <div className="mt-2 grid gap-2">
-                        <input className={fieldClass} placeholder="Objectives (optional)" value={projectDraft.objectives} onChange={(event) => setProjectDraft({ ...projectDraft, objectives: event.target.value })} />
-                        <textarea className={fieldClass} placeholder="Description (optional)" value={projectDraft.description} onChange={(event) => setProjectDraft({ ...projectDraft, description: event.target.value })} rows={2} />
-                      </div>
-                    </details>
-                    <button disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground ">Create project</button>
-                  </form></details>}
-
-                </section>
-                <details key={teamId} className="border-t border-border px-3 py-3">
+  const groupManagement = activeTeam && teamMembership ? (
+    <details key={teamId} className="border-t border-border px-3 py-3">
                   <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Group info · {teamData?.members.length ?? 0} members</summary>
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                     <span className="text-xs capitalize text-muted-foreground">{teamMembership.role}</span>
@@ -480,12 +392,137 @@ export default function CollaborationWorkspace() {
                     </div>
                   </div>
                 </details>
+  ) : null;
+
+  if (authLoading || loading) {
+    return <div className="min-h-screen flex items-center justify-center bg-background"><LoaderCircle className="h-6 w-6 animate-spin text-primary" /></div>;
+  }
+  if (!user) return null;
+
+  return (
+    <main className="dark h-[100dvh] overflow-hidden bg-background text-foreground">
+      <div className="mx-auto flex h-full min-h-0 max-w-[1800px] flex-col">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link to="/pool" aria-label="Back to Collaboration Pool" title="Back to Collaboration Pool" className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
+            <h1 className="text-base font-semibold tracking-tight sm:text-lg">Collaboration</h1>
+          </div>
+          <div className="flex items-center gap-2">
+            {activeTeam && <><button type="button" onClick={() => setInfoOpen(true)} aria-label="Open group information" className={`${infoOpen ? "lg:hidden" : "hidden lg:inline-flex"} items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-muted`}><Users className="h-4 w-4" /> Group info</button><button type="button" onClick={() => setMobileInfoOpen(true)} aria-label="Open group information" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-muted lg:hidden"><Users className="h-4 w-4" /> Group info</button></>}
+            <button type="button" onClick={() => setGroupsOpen(true)} aria-label="Open workspaces" aria-expanded={groupsOpen} className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-sm text-muted-foreground hover:bg-muted lg:hidden"><PanelLeft className="h-4 w-4" /><span className="hidden sm:inline">Workspaces</span></button>
+            {leftCollapsed && <button type="button" onClick={() => setLeftCollapsed(false)} aria-label="Open workspaces" className="hidden rounded-lg p-2 text-muted-foreground hover:bg-muted lg:inline-flex"><PanelLeft className="h-4 w-4" /></button>}
+          </div>
+        </header>
+
+        <div className={`grid min-h-0 flex-1 lg:grid-rows-[minmax(0,1fr)] motion-safe:transition-[grid-template-columns] motion-safe:duration-200 ${leftCollapsed ? (infoOpen && activeTeam ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "lg:grid-cols-[minmax(0,1fr)]") : (infoOpen && activeTeam ? "lg:grid-cols-[280px_minmax(0,1fr)_320px]" : "lg:grid-cols-[280px_minmax(0,1fr)]")}`}>
+          {groupsOpen && <button type="button" aria-label="Close workspaces" onClick={() => setGroupsOpen(false)} className="fixed inset-0 z-40 bg-black/60 lg:hidden" />}
+          <aside aria-label="Workspaces" className={`${groupsOpen ? "fixed inset-y-0 left-0 z-50 block w-[min(90vw,320px)] shadow-xl" : "hidden"} min-w-0 overflow-y-auto border-r border-border bg-background p-3 ${leftCollapsed ? "lg:hidden" : "lg:static lg:block lg:w-auto lg:shadow-none"}`}>
+            <div className="mb-3 flex items-center justify-between px-3"><h2 className="font-semibold">My Workspaces</h2><button type="button" onClick={() => setGroupsOpen(false)} aria-label="Close workspaces" className="rounded-lg p-2 text-muted-foreground hover:bg-muted lg:hidden"><X className="h-4 w-4" /></button><button type="button" onClick={() => setLeftCollapsed(true)} aria-label="Collapse workspaces" className="hidden rounded-lg p-2 text-muted-foreground hover:bg-muted lg:block"><PanelLeft className="h-4 w-4" /></button></div>
+        {!!home?.invitations.length && (
+          <section className="border-b border-border p-3" aria-label="Team invitations">
+            <h2 className="mb-3 font-bold">Invitations</h2>
+            <div className="space-y-3">
+              {home.invitations.map((invitation) => (
+                <div key={invitation.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/40 p-3">
+                  <span className="text-sm">{invitationTeamName(invitation)}</span>
+                  <div className="flex gap-2">
+                    <button disabled={busy} onClick={() => void acceptInvitation(invitation.id)} className="rounded-lg bg-primary px-3 py-1.5 text-sm text-primary-foreground">Accept</button>
+                    <button disabled={busy} onClick={() => void declineInvitation(invitation.id)} className="rounded-lg border border-border px-3 py-1.5 text-sm">Decline</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+
+            <UsernameEditor key={user.id} userId={user.id} onSaved={() => setRevision(value => value + 1)} />
+            <details className="my-2 px-3 py-2">
+              <summary className="cursor-pointer rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">+ Create group / workspace</summary>
+              <div className="mt-3">
+              <form onSubmit={submitForm(async () => {
+                const id = await createTeam(teamName, teamDiscoverable);
+                setTeamName("");
+                setTeamId(id);
+              }, "Team created")} className="space-y-3">
+                <input className={fieldClass} value={teamName} onChange={(event) => setTeamName(event.target.value)} placeholder="Team name" maxLength={80} required />
+                <label className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <input type="checkbox" checked={teamDiscoverable} onChange={(event) => setTeamDiscoverable(event.target.checked)} />
+                  Show in team discovery
+                </label>
+                <button disabled={busy} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Create team</button>
+              </form>
+              </div>
+            </details>
+            <section className="py-3">
+              <h2 className="mb-2 flex items-center gap-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"><Users className="h-4 w-4" /> Your groups</h2>
+              {!home?.memberships.length && <p className="text-sm text-muted-foreground">You are not in a team yet. Create one or request to join a discoverable team.</p>}
+              <div className="space-y-2">
+                {home?.memberships.map((membership) => {
+                  const team = teamById.get(membership.team_id);
+                  return (
+                    <button key={membership.team_id} onClick={() => { setTeamId(membership.team_id); setGroupsOpen(false); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm transition-colors ${teamId === membership.team_id ? "bg-primary/10 text-primary" : "hover:bg-muted"}`}>
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-sm font-semibold">{(team?.name ?? "Team").slice(0, 2).toUpperCase()}</span>
+                      <span className="min-w-0"><span className="block truncate font-semibold">{team?.name ?? "Team"}</span><span className="text-xs capitalize text-muted-foreground">{membership.role}</span></span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            <details className="border-t border-border px-3 py-3">
+              <summary className="mb-2 cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Discover Teams</summary>
+              <div className="space-y-3">
+                {home?.discoverableTeams.filter((team) => !home.memberships.some((member) => member.team_id === team.id)).map((team) => {
+                  const pending = home.joinRequests.find((request) => request.team_id === team.id);
+                  return (
+                    <div key={team.id} className="rounded-xl border border-border p-3">
+                      <p className="font-semibold">{team.name}</p>
+                      {pending
+                        ? <button disabled={busy} onClick={() => void withdrawRequest(pending.id)} className="text-xs font-semibold text-primary">Withdraw request</button>
+                        : <button disabled={busy} onClick={() => void requestMembership(team)} className="text-xs font-semibold text-primary">Request to join</button>}
+                    </div>
+                  );
+                })}
+                {!home?.discoverableTeams.length && <p className="text-sm text-muted-foreground">No discoverable teams are available right now.</p>}
+              </div>
+            </details>
+            {activeTeam && teamMembership && (<>
+                <section className="space-y-2 border-t border-border px-3 py-3">
+                  <div className="space-y-2">
+                    <div>
+                      <h2 className="text-sm font-semibold">Projects</h2>
+                    </div>
+                    <select className={`${fieldClass} max-w-xs`} aria-label="Select team project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                      <option value="">Select a project</option>
+                      {teamData?.projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
+                    </select>
+                  </div>
+                  {manager && <details className="rounded-lg border border-border/70 p-2" open={!teamData?.projects.length || undefined}>
+                    <summary className="cursor-pointer text-sm font-semibold">+ New project</summary>
+                    <form onSubmit={submitForm(async () => {
+                    const id = await createTeamProject(teamId, projectDraft.name, projectDraft.description, projectDraft.objectives);
+                    setProjectDraft({ name: "", description: "", objectives: "" });
+                    setProjectId(id);
+                  }, "Project created")} className="mt-2 grid gap-2">
+                    <input className={fieldClass} placeholder="Project name" value={projectDraft.name} onChange={(event) => setProjectDraft({ ...projectDraft, name: event.target.value })} required />
+                    <details className="">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">Optional project details</summary>
+                      <div className="mt-2 grid gap-2">
+                        <input className={fieldClass} placeholder="Objectives (optional)" value={projectDraft.objectives} onChange={(event) => setProjectDraft({ ...projectDraft, objectives: event.target.value })} />
+                        <textarea className={fieldClass} placeholder="Description (optional)" value={projectDraft.description} onChange={(event) => setProjectDraft({ ...projectDraft, description: event.target.value })} rows={2} />
+                      </div>
+                    </details>
+                    <button disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground ">Create project</button>
+                  </form></details>}
+
+                </section>
+
 
 
             </>)}
           </aside>
 
-          <div className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-card lg:overflow-y-auto">
+          <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto bg-card">
             {!activeTeam || !teamMembership ? (
               <section className={cardClass}>
                 <h2 className="text-xl font-bold">Your workspace starts here</h2>
@@ -499,6 +536,9 @@ export default function CollaborationWorkspace() {
                     <ProjectWorkspaceView
                       key={`${currentUserId}:${teamId}:${project.id}`}
                       project={project}
+                      teamName={activeTeam.name}
+                      projects={teamData?.projects ?? []}
+                      onSelectProject={setProjectId}
                       teamMembers={teamData?.members ?? []}
                       handles={handles}
                       manager={manager}
@@ -555,10 +595,15 @@ export default function CollaborationWorkspace() {
                       }}
                     />
                   )}
+                  {project && !projectData && (projectError ? <div role="alert" className="p-6 text-sm text-muted-foreground">Could not load this project. <button type="button" onClick={() => setRevision(value => value + 1)} className="font-medium text-primary">Try again</button></div> : <p role="status" className="p-6 text-sm text-muted-foreground">Loading project workspace…</p>)}
                 </section>
               </>
             )}
           </div>
+          {activeTeam && teamData && <>
+            {infoOpen && <aside aria-label="Group information" className="hidden min-h-0 border-l border-border lg:block"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} onClose={() => setInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside>}
+            {mobileInfoOpen && <div className="fixed inset-0 z-50 lg:hidden"><button type="button" aria-label="Close group information" className="absolute inset-0 bg-black/60" onClick={() => setMobileInfoOpen(false)} /><aside role="dialog" aria-modal="true" aria-label="Group information" className="absolute inset-y-0 right-0 w-[min(90vw,360px)] shadow-xl"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} onClose={() => setMobileInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside></div>}
+          </>}
         </div>
       </div>
     </main>
@@ -566,6 +611,9 @@ export default function CollaborationWorkspace() {
 
   function ProjectWorkspace(props: {
     project: TeamProject;
+    teamName: string;
+    projects: TeamProject[];
+    onSelectProject: (id: string) => void;
     teamMembers: TeamMember[];
     handles: Record<string, string>;
     manager: boolean;
@@ -598,15 +646,7 @@ export default function CollaborationWorkspace() {
       const index = props.teamMembers.findIndex(member => member.user_id === id);
       return index >= 0 ? `Member ${index + 1}` : "Former member";
     };
-    const [message, setMessage] = useState("");
-    const [view, setView] = useState<"chat" | "tasks" | "files">("chat");
-    const chatScrollRef = useRef<HTMLDivElement>(null);
-    const lastMessageId = props.data.messages[props.data.messages.length - 1]?.id;
-    useEffect(() => {
-      if (view === "chat" && chatScrollRef.current) {
-        chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
-      }
-    }, [view, lastMessageId]);
+    const [view, setView] = useState<"chat" | "tasks" | "files" | "updates">("chat");
     const [task, setTask] = useState<{ title: string; description: string; assigneeId: string; dueDate: string; priority: TeamProjectTaskPriority }>({ title: "", description: "", assigneeId: "", dueDate: "", priority: "normal" });
     const [milestone, setMilestone] = useState({ title: "", description: "", dueDate: "" });
     const [link, setLink] = useState({ title: "", description: "", url: "" });
@@ -625,9 +665,10 @@ export default function CollaborationWorkspace() {
           <div className="flex items-center gap-3">
             <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Users className="h-5 w-5" /></span>
             <div className="min-w-0 flex-1">
-              <h3 className="truncate text-base font-semibold">{props.project.name}</h3>
-              <p className="text-xs text-muted-foreground">{props.teamMembers.length} members · Private project chat</p>
+              <h3 className="truncate text-base font-semibold">{props.teamName}</h3>
+              <p className="text-xs text-muted-foreground">{props.teamMembers.length} members · Project workspace</p>
             </div>
+            <select aria-label="Select project" value={props.project.id} onChange={event => props.onSelectProject(event.target.value)} className="max-w-[38%] rounded-lg border border-border bg-background px-2 py-2 text-xs text-foreground">{props.projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             <span className="hidden rounded-md bg-muted px-2 py-1 text-xs capitalize text-muted-foreground sm:inline">{props.project.status.replace("_", " ")}</span>
             <button type="button" onClick={props.onRefresh} disabled={props.busy} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Refresh messages" title="Refresh messages"><RefreshCw className="h-4 w-4" /></button>
           </div>
@@ -646,14 +687,15 @@ export default function CollaborationWorkspace() {
           </select>}
           </details>
         </div>
-        <nav aria-label="Project workspace" className="flex shrink-0 gap-5 border-b border-border px-4 sm:px-6">
-          {(["chat", "tasks", "files"] as const).map((tab) => (
-            <button key={tab} type="button" aria-pressed={view === tab} onClick={() => setView(tab)} className={`flex items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium capitalize transition-colors ${view === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+        <nav aria-label="Project workspace" className="flex shrink-0 gap-5 overflow-x-auto border-b border-border px-4 sm:px-6">
+          {(["chat", "tasks", "files", "updates"] as const).map((tab) => (
+            <button key={tab} type="button" aria-pressed={view === tab} onClick={() => setView(tab)} className={`flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium capitalize transition-colors ${view === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {tab === "chat" ? <MessageSquare className="h-4 w-4" /> : tab === "tasks" ? <ListTodo className="h-4 w-4" /> : <FolderOpen className="h-4 w-4" />}
               {tab}
             </button>
           ))}
         </nav>
+        {view === "chat" && props.data.milestones[0] && <div className="mx-4 mt-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:mx-6"><p className="text-xs font-medium text-primary">Project milestone</p><p className="mt-1 text-sm font-semibold">{props.data.milestones[0].title}</p><p className="mt-1 text-xs text-muted-foreground">{props.data.milestones[0].description} {props.data.milestones[0].due_at && `· Target ${new Date(props.data.milestones[0].due_at).toLocaleDateString()}`}</p></div>}
 
         <section hidden={view !== "tasks"} className="shrink-0 px-4 sm:px-6">
           <h3 className="mb-3 font-semibold">Tasks</h3>
@@ -851,49 +893,9 @@ export default function CollaborationWorkspace() {
           </div>
         </section>
 
-        <section className={view === "chat" ? "flex min-h-0 flex-1 flex-col" : "hidden"} aria-label="Project group chat">
-          <div className="flex h-[min(66dvh,660px)] min-h-[280px] min-w-0 flex-col lg:h-auto lg:flex-1">
-            <div ref={chatScrollRef} role="log" aria-label="Messages" className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-4 py-5 sm:px-7">
-              {props.data.messages.map((item, index) => {
-                const mine = item.author_id === props.userId;
-                const previous = props.data.messages[index - 1];
-                const day = new Date(item.created_at).toLocaleDateString();
-                const newDay = !previous || new Date(previous.created_at).toLocaleDateString() !== day;
-                const grouped = !newDay && previous?.author_id === item.author_id;
-                return (
-                  <div key={item.id}>
-                    {newDay && <p className="my-5 text-center text-xs text-muted-foreground">{day}</p>}
-                    <div className={`flex items-end gap-2 ${mine ? "justify-end" : "justify-start"}`}>
-                    {!mine && <div aria-hidden="true" className={`grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary/10 text-xs font-semibold text-primary ${grouped ? "invisible" : ""}`}>{label(item.author_id).replace(/^@/, "").slice(0, 2).toUpperCase()}</div>}
-                    <div className={`flex min-w-0 max-w-[84%] flex-col gap-1 sm:max-w-[65%] ${mine ? "items-end" : "items-start"}`}>
-                      {!mine && !grouped && <p className="px-1 text-xs font-medium text-muted-foreground">{label(item.author_id)}</p>}
-                      <p className={`w-fit max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] rounded-2xl px-4 py-2.5 text-left text-sm leading-relaxed ${mine ? "rounded-br-md bg-primary/15 text-foreground ring-1 ring-inset ring-primary/20" : "rounded-bl-md bg-muted text-foreground"}`}>{item.body}</p>
-                      <p className="px-1 text-[10px] text-muted-foreground">{new Date(item.created_at).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</p>
-                    </div>
-                  </div>
-                  </div>
-                );
-              })}
-              {!props.data.messages.length && <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground"><MessageSquare className="h-8 w-8" /><p className="text-sm font-medium">Start the conversation.</p><p className="text-xs">Share an idea or a project update.</p></div>}
-            </div>
-            <form onSubmit={handleActionForm(() => props.onSendMessage(message).then((result) => {
-              setMessage("");
-              return result;
-            }), "Message sent")} className="flex shrink-0 items-end gap-2 border-t border-border px-3 py-3 sm:px-6 sm:py-4">
-              <button type="button" onClick={() => setView("files")} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-muted" aria-label="Shared files" title="Shared files"><Paperclip className="h-5 w-5" /></button>
-              <textarea className={`${fieldClass} min-w-0 flex-1 resize-none rounded-2xl py-3`} rows={1} maxLength={4000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Message your team..." aria-label="Message your team" required />
-              <button disabled={props.busy || !message.trim()} aria-label="Send message" className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-50"><Send className="h-4 w-4" /></button>
-            </form>
-          </div>
-          {import.meta.env.VITE_ATLAS_TEAM_BRIEF_ENABLED === "true" && (
-            <details className="shrink-0 border-t border-border px-4 py-2 sm:px-6">
-              <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">Atlas team brief</summary>
-              <div className="mt-3"><AtlasTeamBrief scope={props.data.scope} tasks={props.data.tasks} canUseDraft={!props.busy && !message.trim()} onUseDraft={(draft) => setMessage((current) => current.trim() ? current : draft)} /></div>
-            </details>
-          )}
-        </section>
+        <CollaborationChat active={view === "chat"} projectName={props.project.name} data={props.data} userId={props.userId} label={label} busy={props.busy} onOpenFiles={() => setView("files")} onSendMessage={props.onSendMessage} onAction={props.onAction} />
 
-        <section hidden={view !== "tasks"} className="shrink-0 px-4 sm:px-6">
+        <section hidden={view !== "updates"} className="shrink-0 px-4 sm:px-6">
           <details className="rounded-xl border border-border p-3">
             <summary className="mb-3 cursor-pointer font-semibold">Recent activity</summary>
           <div className="space-y-2">
