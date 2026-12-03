@@ -10,11 +10,11 @@ export type RadarTopic = "Technology" | "Business" | "Money" | "Opportunities" |
 export type RadarHeadline = { title: string; url: string; publisher: string; indexedAt: string; topic: RadarTopic };
 export type RadarFeed = { items: RadarHeadline[]; fetchedAt: string; stale: boolean; source: "gdelt-doc" };
 const topics: [RadarTopic, RegExp][] = [
-  ["Money", /\b(inflation|financial literacy|interest rates?|savings|budgeting|credit|pensions?|consumer protection|banking|exchange rates?|cost of living|financial inclusion)\b/i],
+  ["Money", /\b(inflation|financial literacy|financial education|interest rates?|savings?|budget(?:ing)?|credit|loans?|pensions?|consumer protection|bank(?:s|ing)?|exchange rates?|cost of living|financial inclusion|tax(?:es|ation)?|treasury|bonds?|money market|insurance|financ(?:e|ial|ing))\b/i],
   ["Technology", /\b(digital|technology|software|innovation|cybersecurity|artificial intelligence|internet|ict|coding|broadband|data centre|data center)\b/i],
   ["Creative", /\b(animation|film industry|creative economy|creative industry|digital art|photography|design|music industry)\b/i],
-  ["Opportunities", /\b(scholarships?|apprenticeships?|training|skills|incubators?|internships?|youth employment|mentorship|entrepreneurship programme)\b/i],
-  ["Business", /\b(enterprise|enterprises|entrepreneurs?|business|trade|commerce|manufacturing|tourism|markets?|startups?|start-ups?|investment|agriculture)\b/i],
+  ["Opportunities", /\b(scholarships?|apprenticeships?|training|skills|incubators?|internships?|youth employment|mentorship|entrepreneurship programme|grants?)\b/i],
+  ["Business", /\b(enterprise|enterprises|entrepreneurs?(?:hip)?|business(?:es)?|trade|commerce|manufacturing|tourism|markets?|startups?|start-ups?|investment(?:s)?|agriculture|econom(?:y|ic)|funding)\b/i],
 ];
 // Conservative headline-only relevance gate. Not a substitute for editorial review.
 const excluded = /\b(kill(?:s|ed|ing)?|murder|rape|assault|attack|terror|suicide|drugs?|betting|gambling|jackpot|forex signals?|crypto signals?|get rich|guaranteed returns|sex|porn|war|shooting|crash|death|fatal|arrest|fraudster)\b/i;

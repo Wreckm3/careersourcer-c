@@ -47,12 +47,15 @@ test("workspace keeps chat mounted during StudyFlow and preserves existing scope
   assert.match(source, /\) : radarOpen \? \(\s*radarWorkspace\s*\) : \(\s*<AtlasConversation/);
   assert.match(source, /<AtlasRadarDiscover key=/);
 });
-test("feed endpoint uses entitlement checks, bounded retrieval and opt-in flag", () => {
+test("daily feed retains server entitlement checks, bounded retrieval and opt-in flags", () => {
   const source = readFileSync("supabase/functions/atlas-radar-feed/index.ts", "utf8");
+  const worker = readFileSync("supabase/functions/atlas-radar-refresh/index.ts", "utf8");
+  const retrieval = readFileSync("supabase/functions/_shared/atlas/radarDaily.ts", "utf8");
   assert.match(source, /ATLAS_RADAR_LIVE_ENABLED/);
   assert.match(source, /resolveAtlasEntitlements\(subscription\.data/);
-  assert.match(source, /redirect: "error"/);
-  assert.match(source, /RADAR_MAX_BYTES/);
-  assert.match(source, /RADAR_CACHE_MS/);
-  assert.ok(source.indexOf('tier !== "elite"') < source.indexOf('const feed = await getFeed()'));
+  assert.match(retrieval, /redirect: "error"/);
+  assert.match(retrieval, /RADAR_MAX_BYTES/);
+  assert.match(worker, /ATLAS_RADAR_DAILY_ENABLED/);
+  assert.ok(source.indexOf('tier !== "elite"') < source.indexOf('service.from("atlas_radar_daily_editions")'));
+  assert.doesNotMatch(source, /retrieveDailyRadar\(/);
 });
