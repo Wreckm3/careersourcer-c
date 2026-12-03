@@ -110,6 +110,10 @@ type LocalTables = {
     name: string;
     created_by: string | null;
     is_discoverable: boolean;
+    description: string;
+    required_skills: string[];
+    recruitment_roles: string[];
+    recruitment_open: boolean;
     collaboration_version: number;
     created_at: string;
   }, "name">;
@@ -135,6 +139,11 @@ type LocalTables = {
     id: string;
     team_id: string;
     requester_id: string;
+    preferred_role: string;
+    skills: string[];
+    experience_level: string;
+    intended_contribution: string;
+    portfolio_url: string | null;
     status: LocalEnums["team_join_request_status"];
     created_at: string;
     expires_at: string;
@@ -360,6 +369,14 @@ type LocalFunctions = {
   request_to_join_team: {
     Args: { _team_id: string };
     Returns: string;
+  };
+  submit_team_application: {
+    Args: { _team_id: string; _preferred_role: string; _skills: string[]; _experience_level: string; _intended_contribution: string; _portfolio_url: string | null };
+    Returns: string;
+  };
+  update_team_recruitment: {
+    Args: { _team_id: string; _description: string; _required_skills: string[]; _recruitment_roles: string[]; _recruitment_open: boolean };
+    Returns: undefined;
   };
   withdraw_team_join_request: {
     Args: { _request_id: string };

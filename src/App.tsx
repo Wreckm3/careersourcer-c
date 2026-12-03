@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AnimatePresence } from "framer-motion";
 import { Toaster } from "sonner";
 import { Suspense, lazy } from "react";
@@ -23,8 +23,7 @@ const Profile = lazy(() => import("./pages/Profile"));
 const AtlasWorkspace = lazy(() => import("./pages/AtlasWorkspace"));
 const AtlasFounderControl = lazy(() => import("./pages/AtlasFounderControl"));
 const Demo = lazy(() => import("./pages/Demo"));
-const Pool = lazy(() => import("./pages/Pool"));
-const CollaborationWorkspace = lazy(() => import("./pages/CollaborationWorkspace"));
+const CollaborationHub = lazy(() => import("./pages/CollaborationHub"));
 const Pricing = lazy(() => import("./pages/Pricing"));
 const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
@@ -62,8 +61,8 @@ function ProductApp() {
                     <Route path="/branch/:categoryId/:branchId" element={<><PageMeta title="Branch" description="Follow project-first lessons and track your branch progress on CareerSourcer." /><Branch /></>} />
                     <Route path="/session/:pathId/:sessionId" element={<><PageMeta title="Focus Mode" description="Complete a CareerSourcer lesson and build a real project artifact." /><FocusMode /></>} />
                     <Route path="/profile" element={<RequireAuth><PageMeta title="Profile" description="Review your CareerSourcer progress, achievements, portfolio, and streak." /><Profile /></RequireAuth>} />
-                    <Route path="/pool" element={<><PageMeta title="Collaboration Pool" description="Find CareerSourcer learners in your branch and build projects together." /><Pool /></>} />
-                    <Route path="/collaboration" element={<RequireAuth><PageMeta title="Team Workspaces" description="Coordinate team projects, tasks, discussions, and verified contributions." /><CollaborationWorkspace /></RequireAuth>} />
+                    <Route path="/pool" element={<Navigate to="/collaboration?tab=discover" replace />} />
+                    <Route path="/collaboration" element={<RequireAuth><PageMeta title="Collaboration Hub" description="Discover teams and coordinate projects with your workspaces." /><CollaborationHub /></RequireAuth>} />
                     <Route path="*" element={<><PageMeta title="Page Not Found" description="This CareerSourcer page could not be found." /><NotFound /></>} />
                 </Routes>
               </Suspense>

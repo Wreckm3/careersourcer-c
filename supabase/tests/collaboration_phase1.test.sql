@@ -45,7 +45,7 @@ SELECT set_config(
 );
 
 CREATE TEMP TABLE collaboration_test_team AS
-SELECT public.create_team('Collaboration Phase 1 Test Team', false) AS team_id;
+SELECT public.create_team('Collaboration Phase 1 Test Team', true) AS team_id;
 
 SELECT is(
   (SELECT count(*)::integer FROM public.team_members AS tm
@@ -143,7 +143,7 @@ SELECT set_config(
   true
 );
 SELECT lives_ok(
-  $$ SELECT public.request_to_join_team((SELECT team_id FROM collaboration_test_team)) $$,
+  $$ SELECT public.submit_team_application((SELECT team_id FROM collaboration_test_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL) $$,
   'a join request can be submitted while the team is full'
 );
 CREATE TEMP TABLE collaboration_test_request AS
@@ -236,7 +236,7 @@ SELECT throws_ok(
 CREATE TEMP TABLE collaboration_test_rate_teams AS
 SELECT
   slot,
-  public.create_team('Join request rate test ' || slot, false) AS team_id
+  public.create_team('Join request rate test ' || slot, true) AS team_id
 FROM generate_series(1, 20) AS slots(slot);
 SELECT set_config(
   'request.jwt.claim.sub',
@@ -244,13 +244,13 @@ SELECT set_config(
   true
 );
 SELECT lives_ok(
-  $$ SELECT public.request_to_join_team(team_id)
+  $$ SELECT public.submit_team_application(team_id, 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL)
      FROM collaboration_test_rate_teams WHERE slot <= 19 $$,
   'a requester may submit up to twenty requests in 24 hours'
 );
 SELECT throws_ok(
-  $$ SELECT public.request_to_join_team(
-       (SELECT team_id FROM collaboration_test_rate_teams WHERE slot = 20)
+  $$ SELECT public.submit_team_application(
+       (SELECT team_id FROM collaboration_test_rate_teams WHERE slot = 20), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
      ) $$,
   'P0001',
   'JOIN_REQUEST_RATE_LIMIT',
@@ -485,7 +485,7 @@ SELECT set_config(
   true
 );
 CREATE TEMP TABLE collaboration_test_invitation_cleanup_team AS
-SELECT public.create_team('Invitation cleanup collaboration test team', false) AS team_id;
+SELECT public.create_team('Invitation cleanup collaboration test team', true) AS team_id;
 
 SELECT set_config(
   'request.jwt.claim.sub',
@@ -493,8 +493,8 @@ SELECT set_config(
   true
 );
 CREATE TEMP TABLE collaboration_test_competing_request AS
-SELECT public.request_to_join_team(
-  (SELECT team_id FROM collaboration_test_invitation_cleanup_team)
+SELECT public.submit_team_application(
+  (SELECT team_id FROM collaboration_test_invitation_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
 ) AS request_id;
 
 SELECT set_config(
@@ -565,7 +565,7 @@ SELECT set_config(
   true
 );
 CREATE TEMP TABLE collaboration_test_request_cleanup_team AS
-SELECT public.create_team('Join request cleanup collaboration test team', false) AS team_id;
+SELECT public.create_team('Join request cleanup collaboration test team', true) AS team_id;
 CREATE TEMP TABLE collaboration_test_competing_invitation_two AS
 SELECT public.create_team_invitation(
   (SELECT team_id FROM collaboration_test_request_cleanup_team),
@@ -578,8 +578,8 @@ SELECT set_config(
   true
 );
 CREATE TEMP TABLE collaboration_test_competing_request_two AS
-SELECT public.request_to_join_team(
-  (SELECT team_id FROM collaboration_test_request_cleanup_team)
+SELECT public.submit_team_application(
+  (SELECT team_id FROM collaboration_test_request_cleanup_team), 'Developer', ARRAY['Testing'], 'beginner', 'Help the team', NULL
 ) AS request_id;
 
 SELECT set_config(

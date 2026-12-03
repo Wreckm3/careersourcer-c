@@ -26,7 +26,6 @@ import {
   updateProjectMilestone,
   updateTeamProject,
   uploadProjectAttachment,
-  type CollaborationTeam,
   type TeamMember,
   type TeamProject,
   type TeamProjectContribution,
@@ -39,6 +38,7 @@ import { streamAtlasTeamRecommendation } from "@/lib/atlas/atlasTransport";
 import { CollaborationInfoPanel } from "@/components/collaboration/CollaborationInfoPanel";
 import { CollaborationChat } from "@/components/collaboration/CollaborationChat";
 import { sameBriefScope, type BriefScope } from "@/lib/collaboration/teamBrief";
+import { parseRecruitmentList } from "@/lib/collaboration/recruitment";
 
 type TeamHome = Awaited<ReturnType<typeof loadTeamHome>>;
 type TeamWorkspaceData = Awaited<ReturnType<typeof loadTeamWorkspace>>;
@@ -56,7 +56,7 @@ function dateInputValue(value: string) {
   return value ? new Date(`${value}T12:00:00`).toISOString() : null;
 }
 
-export default function CollaborationWorkspace() {
+export default function CollaborationWorkspace({ embedded = false }: { embedded?: boolean }) {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const { progress } = useProgress();
@@ -231,14 +231,6 @@ export default function CollaborationWorkspace() {
     const { error } = await supabase.rpc("decline_team_invitation", { _invitation_id: invitationId });
     if (error) throw error;
   }, "Invitation declined");
-  const requestMembership = (team: CollaborationTeam) => runAction(async () => {
-    const { error } = await supabase.rpc("request_to_join_team", { _team_id: team.id });
-    if (error) throw error;
-  }, "Join request sent");
-  const withdrawRequest = (requestId: string) => runAction(async () => {
-    const { error } = await supabase.rpc("withdraw_team_join_request", { _request_id: requestId });
-    if (error) throw error;
-  }, "Join request withdrawn");
   const approveJoin = (requestId: string) => runAction(async () => {
     const { error } = await supabase.rpc("approve_team_join_request", { _request_id: requestId });
     if (error) throw error;
@@ -341,6 +333,29 @@ export default function CollaborationWorkspace() {
                     </label>
                     <button disabled={busy} className="rounded-lg border border-border px-3 py-2 text-sm">Save team settings</button>
                   </form>}
+                  {manager && <details className="mt-4 rounded-lg border border-border p-3">
+                    <summary className="cursor-pointer text-sm font-semibold">Recruitment settings</summary>
+                    <form key={activeTeam.id} className="mt-3 grid gap-2" onSubmit={event => {
+                      event.preventDefault();
+                      const form = new FormData(event.currentTarget);
+                      void runAction(async () => {
+                        const { error } = await supabase.rpc("update_team_recruitment", {
+                          _team_id: teamId,
+                          _description: String(form.get("description") ?? "").trim(),
+                          _required_skills: parseRecruitmentList(String(form.get("skills") ?? "")),
+                          _recruitment_roles: parseRecruitmentList(String(form.get("roles") ?? "")),
+                          _recruitment_open: form.get("open") === "on",
+                        });
+                        if (error) throw error;
+                      }, "Recruitment settings updated");
+                    }}>
+                      <label className="text-xs">Team description<textarea name="description" defaultValue={activeTeam.description} maxLength={1000} className={fieldClass} rows={3} /></label>
+                      <label className="text-xs">Required skills, comma separated<input name="skills" defaultValue={activeTeam.required_skills.join(", ")} className={fieldClass} /></label>
+                      <label className="text-xs">Recruitment roles, comma separated<input name="roles" defaultValue={activeTeam.recruitment_roles.join(", ")} className={fieldClass} /></label>
+                      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="open" defaultChecked={activeTeam.recruitment_open} /> Accept applications</label>
+                      <button disabled={busy} className="rounded-lg bg-primary px-3 py-2 text-sm text-primary-foreground">Save recruitment settings</button>
+                    </form>
+                  </details>}
                   {!!teamData?.joinRequests.length && manager && (
                     <div className="mt-5 border-t border-border pt-4">
                       <h3 className="mb-2 text-sm font-bold">Join requests</h3>
@@ -348,6 +363,7 @@ export default function CollaborationWorkspace() {
                         {teamData.joinRequests.map((request) => (
                           <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3 text-sm">
                             <span>Applicant {teamData.joinRequests.findIndex(item => item.id === request.id) + 1}</span>
+                            <div className="w-full space-y-1 break-words text-xs text-muted-foreground"><p>Role: {request.preferred_role || "Not provided"} · Experience: {request.experience_level || "Not provided"}</p><p>Skills: {request.skills.join(", ") || "Not provided"}</p><p>Contribution: {request.intended_contribution || "Not provided"}</p>{request.portfolio_url && <a href={request.portfolio_url} target="_blank" rel="noopener noreferrer" className="text-primary underline">Portfolio</a>}</div>
                             <div className="flex gap-2">
                               <button disabled={busy} onClick={() => void approveJoin(request.id)} className="font-semibold text-primary">Approve</button>
                               <button disabled={busy} onClick={() => void declineJoin(request.id)} className="text-muted-foreground">Decline</button>
@@ -400,7 +416,7 @@ export default function CollaborationWorkspace() {
   if (!user) return null;
 
   return (
-    <main className="dark h-[100dvh] overflow-hidden bg-background text-foreground">
+    <main className={`dark ${embedded ? "h-full" : "h-[100dvh]"} overflow-hidden bg-background text-foreground`}>
       <div className="mx-auto flex h-full min-h-0 max-w-[1800px] flex-col">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
@@ -469,23 +485,6 @@ export default function CollaborationWorkspace() {
                 })}
               </div>
             </section>
-            <details className="border-t border-border px-3 py-3">
-              <summary className="mb-2 cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground">Discover Teams</summary>
-              <div className="space-y-3">
-                {home?.discoverableTeams.filter((team) => !home.memberships.some((member) => member.team_id === team.id)).map((team) => {
-                  const pending = home.joinRequests.find((request) => request.team_id === team.id);
-                  return (
-                    <div key={team.id} className="rounded-xl border border-border p-3">
-                      <p className="font-semibold">{team.name}</p>
-                      {pending
-                        ? <button disabled={busy} onClick={() => void withdrawRequest(pending.id)} className="text-xs font-semibold text-primary">Withdraw request</button>
-                        : <button disabled={busy} onClick={() => void requestMembership(team)} className="text-xs font-semibold text-primary">Request to join</button>}
-                    </div>
-                  );
-                })}
-                {!home?.discoverableTeams.length && <p className="text-sm text-muted-foreground">No discoverable teams are available right now.</p>}
-              </div>
-            </details>
             {activeTeam && teamMembership && (<>
                 <section className="space-y-2 border-t border-border px-3 py-3">
                   <div className="space-y-2">

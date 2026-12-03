@@ -1,0 +1,103 @@
+-- Recruitment metadata is public only where the existing teams RLS permits it.
+-- Applications remain visible solely to their applicant and team managers.
+ALTER TABLE public.teams
+  ADD COLUMN description text NOT NULL DEFAULT '',
+  ADD COLUMN required_skills text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN recruitment_roles text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN recruitment_open boolean NOT NULL DEFAULT true;
+
+ALTER TABLE public.team_join_requests
+  ADD COLUMN preferred_role text NOT NULL DEFAULT '',
+  ADD COLUMN skills text[] NOT NULL DEFAULT '{}',
+  ADD COLUMN experience_level text NOT NULL DEFAULT '',
+  ADD COLUMN intended_contribution text NOT NULL DEFAULT '',
+  ADD COLUMN portfolio_url text;
+
+-- The original implementation retains its rate guard, duplicate handling,
+-- capacity checks and team row locking; only this wrapper may call it.
+ALTER FUNCTION public.request_to_join_team(uuid) RENAME TO request_to_join_team_unchecked_recruitment;
+REVOKE ALL ON FUNCTION public.request_to_join_team_unchecked_recruitment(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.request_to_join_team(_team_id uuid)
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_user uuid := auth.uid();
+  v_open boolean;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'AUTHENTICATION_REQUIRED';
+  END IF;
+  -- Match the original lock order so simultaneous requests retain its guarantees.
+  PERFORM public.lock_team_rate_limit(v_user, 'join_request');
+  SELECT is_discoverable AND recruitment_open INTO v_open
+  FROM public.teams WHERE id = _team_id FOR UPDATE;
+  IF NOT FOUND OR NOT v_open THEN
+    RAISE EXCEPTION USING ERRCODE = 'P0001', MESSAGE = 'RECRUITMENT_NOT_AVAILABLE';
+  END IF;
+  RETURN public.request_to_join_team_unchecked_recruitment(_team_id);
+END;
+$$;
+REVOKE ALL ON FUNCTION public.request_to_join_team(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION public.update_team_recruitment(
+  _team_id uuid, _description text, _required_skills text[],
+  _recruitment_roles text[], _recruitment_open boolean
+) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'AUTHENTICATION_REQUIRED';
+  END IF;
+  IF NOT public.is_team_manager(_team_id) THEN
+    RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'NOT_TEAM_MANAGER';
+  END IF;
+  IF _description IS NULL OR char_length(btrim(_description)) > 2000
+     OR _description ~ '[[:cntrl:]]' OR _required_skills IS NULL OR _recruitment_roles IS NULL
+     OR cardinality(_required_skills) > 10 OR cardinality(_recruitment_roles) > 10
+     OR EXISTS (SELECT 1 FROM unnest(_required_skills || _recruitment_roles) AS x
+                WHERE x IS NULL OR char_length(btrim(x)) NOT BETWEEN 1 AND 80 OR x ~ '[[:cntrl:]]') THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_RECRUITMENT_DETAILS';
+  END IF;
+  UPDATE public.teams SET description = btrim(_description),
+    required_skills = ARRAY(SELECT btrim(x) FROM unnest(_required_skills) AS x),
+    recruitment_roles = ARRAY(SELECT btrim(x) FROM unnest(_recruitment_roles) AS x),
+    recruitment_open = coalesce(_recruitment_open, false),
+    collaboration_version = collaboration_version + 1
+  WHERE id = _team_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.update_team_recruitment(uuid,text,text[],text[],boolean) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_team_recruitment(uuid,text,text[],text[],boolean) TO authenticated;
+
+CREATE FUNCTION public.submit_team_application(
+  _team_id uuid, _preferred_role text, _skills text[], _experience_level text,
+  _intended_contribution text, _portfolio_url text DEFAULT NULL
+) RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  v_request uuid;
+  v_portfolio text := nullif(btrim(_portfolio_url), '');
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION USING ERRCODE = '28000', MESSAGE = 'AUTHENTICATION_REQUIRED';
+  END IF;
+  IF _preferred_role IS NULL OR char_length(btrim(_preferred_role)) NOT BETWEEN 1 AND 80
+     OR _preferred_role ~ '[[:cntrl:]]' OR _skills IS NULL OR cardinality(_skills) NOT BETWEEN 1 AND 10
+     OR EXISTS (SELECT 1 FROM unnest(_skills) AS x WHERE x IS NULL OR char_length(btrim(x)) NOT BETWEEN 1 AND 80 OR x ~ '[[:cntrl:]]')
+     OR _experience_level IS NULL OR _experience_level NOT IN ('beginner','intermediate','advanced')
+     OR _intended_contribution IS NULL OR char_length(btrim(_intended_contribution)) NOT BETWEEN 1 AND 2000
+     OR _intended_contribution ~ '[[:cntrl:]]'
+     OR (v_portfolio IS NOT NULL AND (char_length(v_portfolio) > 1000 OR v_portfolio !~* '^https://[a-z0-9][a-z0-9.-]*(:443)?(/[^[:space:]<>]*)?$' OR v_portfolio ~ '@')) THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_APPLICATION_DETAILS';
+  END IF;
+  v_request := public.request_to_join_team(_team_id);
+  UPDATE public.team_join_requests SET
+    preferred_role = btrim(_preferred_role),
+    skills = ARRAY(SELECT btrim(x) FROM unnest(_skills) AS x),
+    experience_level = _experience_level,
+    intended_contribution = btrim(_intended_contribution),
+    portfolio_url = v_portfolio
+  WHERE id = v_request AND requester_id = auth.uid() AND status = 'pending';
+  RETURN v_request;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.submit_team_application(uuid,text,text[],text,text,text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.submit_team_application(uuid,text,text[],text,text,text) TO authenticated;

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { Monitor, Briefcase, Palette, ArrowRight, ArrowLeft, Users, FolderOpen } from "lucide-react";
+import { Monitor, Briefcase, Palette, ArrowRight, ArrowLeft, Users } from "lucide-react";
 import { categories } from "@/data/curriculum";
 import { EASE } from "@/lib/motion";
 
@@ -125,27 +125,19 @@ export default function PathSelection() {
               </div>
               <div className="min-w-0">
                 <h2 id="collaboration-heading" className="text-xl font-bold tracking-tight text-foreground">
-                  Collaboration Pool
+                  Collaboration Hub
                 </h2>
                 <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   Find learners who share your interests, form a team and build real projects together.
                 </p>
               </div>
             </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <Link to="/pool" className="group flex min-h-16 items-center gap-3 rounded-xl border border-border p-3 transition-colors hover:border-accent-blue/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue">
+            <div className="mt-5">
+              <Link to="/collaboration" className="group flex min-h-16 items-center gap-3 rounded-xl border border-border p-3 transition-colors hover:border-accent-blue/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue">
                 <Users className="h-5 w-5 shrink-0 text-accent-blue" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">Find teammates</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Explore the collaboration pool</p>
-                </div>
-                <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-accent-blue" aria-hidden="true" />
-              </Link>
-              <Link to="/collaboration" className="group flex min-h-16 items-center gap-3 rounded-xl border border-border p-3 transition-colors hover:border-accent-blue/40 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue">
-                <FolderOpen className="h-5 w-5 shrink-0 text-accent-blue" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground">My workspaces</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Manage team projects and tasks</p>
+                  <p className="text-sm font-semibold text-foreground">Open Collaboration Hub</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Discover teams and manage your workspaces</p>
                 </div>
                 <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-accent-blue" aria-hidden="true" />
               </Link>

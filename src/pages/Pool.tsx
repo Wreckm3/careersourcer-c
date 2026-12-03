@@ -57,12 +57,12 @@ const poolProfileSchema = z.object({
   branches: z.array(z.string()).min(1, "Pick at least one branch"),
 });
 
-export default function Pool() {
+export default function Pool({ embedded = false }: { embedded?: boolean }) {
   const { user } = useAuth();
-  return <PoolPage key={user?.id ?? "anonymous"} />;
+  return <PoolPage key={user?.id ?? "anonymous"} embedded={embedded} />;
 }
 
-function PoolPage() {
+function PoolPage({ embedded }: { embedded: boolean }) {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
   const reporting = usePoolReporting(user?.id);
@@ -169,13 +169,13 @@ function PoolPage() {
   return (
     <div className="min-h-screen bg-background px-4 sm:px-6 py-10">
       <div className="max-w-5xl mx-auto">
-        <motion.button
+        {!embedded && <motion.button
           onClick={() => navigate(-1)}
           className="flex items-center gap-2 text-muted-foreground hover:text-foreground mb-6 text-sm font-medium"
           whileTap={{ scale: 0.95 }}
         >
           <ArrowLeft className="w-4 h-4" /> Back
-        </motion.button>
+        </motion.button>}
 
         <motion.div
           initial={{ opacity: 0, y: 16 }}
@@ -204,12 +204,12 @@ function PoolPage() {
           </button>
         </motion.div>
 
-        <button
+        {!embedded && <button
           onClick={() => navigate("/collaboration")}
           className="mb-6 inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm font-semibold text-foreground transition-colors hover:border-accent-blue/40 hover:bg-muted"
         >
           <Users className="h-4 w-4 text-accent-blue" /> Open team workspaces
-        </button>
+        </button>}
 
         {user && <PoolSafetySettings userId={user.id} reporting={reporting} onChanged={load} />}
 
