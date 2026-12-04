@@ -3,6 +3,7 @@ import {
   BarChart3,
   Compass,
   FolderKanban,
+  MessageCircle,
   MessageSquareText,
   PanelLeftClose,
   PanelLeftOpen,
@@ -35,6 +36,7 @@ interface AtlasSidebarProps {
   onToggleCollapsed: () => void;
   onOpenPanel: (panel: AtlasWorkspacePanel) => void;
   onUseMessage: (message: string) => void;
+  onGiveFeedback: () => void;
   creditStatus?: {
     available: number;
     flexible: number;
@@ -61,6 +63,7 @@ export function AtlasSidebar({
   onToggleCollapsed,
   onOpenPanel,
   onUseMessage,
+  onGiveFeedback,
   creditStatus,
 }: AtlasSidebarProps) {
   const [search, setSearch] = useState("");
@@ -200,6 +203,12 @@ export function AtlasSidebar({
       )}
 
       <footer className={`mt-auto shrink-0 border-t border-atlas-border py-3 ${collapsed ? "px-2" : "px-3"}`}>
+        {isBetaTester && !tierLoading && (
+          <Button type="button" variant="ghost" className={navClass(false)} onClick={onGiveFeedback} aria-label="Give feedback" title={collapsed ? "Give feedback" : undefined}>
+            <MessageCircle />
+            {!collapsed && <span>Give feedback</span>}
+          </Button>
+        )}
         {!collapsed && creditStatus && (
           <div className="mb-2 rounded-md border border-atlas-border bg-atlas-background px-3 py-2" aria-label="Atlas credit wallet">
             <div className="flex items-center justify-between text-xs">

@@ -234,6 +234,18 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  submit_beta_feedback: {
+    Args: { _category: string; _description: string; _rating?: number | null };
+    Returns: string;
+  };
+  list_beta_feedback: {
+    Args: { _category?: string | null; _offset?: number };
+    Returns: { id: string; category: string; description: string; rating: number | null; status: string; created_at: string }[];
+  };
+  set_beta_feedback_status: {
+    Args: { _id: string; _status: string };
+    Returns: boolean;
+  };
   atlas_curriculum_mastery_snapshot: {
     Args: { _branch_id: string; _track_version: number };
     Returns: { module_id: string; demonstrated: boolean; prerequisites_met: boolean; mastered: boolean }[];

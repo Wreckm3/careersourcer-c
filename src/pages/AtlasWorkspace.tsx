@@ -17,6 +17,7 @@ import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
+import { AtlasBetaFeedbackDialog } from "@/components/atlas/AtlasBetaFeedbackDialog";
 import { AtlasContextPanel, type AtlasWorkspaceProject } from "@/components/atlas/AtlasContextPanel";
 import { AtlasConversation } from "@/components/atlas/AtlasConversation";
 import { AtlasOrb } from "@/components/atlas/AtlasOrb";
@@ -77,7 +78,7 @@ function toWorkspaceProject(project: AtlasProject | null): AtlasWorkspaceProject
 
 export default function AtlasWorkspace() {
   const location = useLocation();
-  const { user, loading: authLoading } = useAuth();
+  const { user, session, loading: authLoading } = useAuth();
   const { progress } = useProgress();
   const { tier: subscriptionTier, loading: subscriptionLoading } = useSubscription();
   const { tier: atlasTier, loading: atlasTierLoading, isFounder, isBetaTester, betaExpiresAt } = useAtlasEffectiveTier();
@@ -101,6 +102,7 @@ export default function AtlasWorkspace() {
   const [contextOpen, setContextOpen] = useState(true);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"navigation" | "context" | null>(null);
+  const [feedbackSession, setFeedbackSession] = useState<typeof session>(null);
   const [activePanel, setActivePanel] = useState<AtlasWorkspacePanel>("learning");
   const [celebrationKey, setCelebrationKey] = useState<number | null>(null);
   const [studyProfile, setStudyProfile] = useState<AtlasStudyProfile>(emptyAtlasStudyProfile);
@@ -113,6 +115,10 @@ export default function AtlasWorkspace() {
   const [studyFlowError, setStudyFlowError] = useState<string | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    setFeedbackSession(null);
+  }, [session]);
 
   const memoryService = useMemo(() => createAtlasMemoryService(), []);
   const controller = useMemo(
@@ -453,6 +459,7 @@ export default function AtlasWorkspace() {
       onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
       onOpenPanel={openContextPanel}
       onUseMessage={preparePrompt}
+      onGiveFeedback={() => { setMobileDrawer(null); setFeedbackSession(session); }}
       creditStatus={{
         available: atlasCredits.available,
         flexible: atlasCredits.flexible,
@@ -724,6 +731,10 @@ export default function AtlasWorkspace() {
       </div>
 
       {celebrationKey !== null && <AtlasMissionCelebration key={celebrationKey} />}
+
+      {isBetaTester && !atlasTierLoading && session && feedbackSession === session && session.user.id === user.id && (
+        <AtlasBetaFeedbackDialog key={user.id} accessToken={session.access_token} onClose={() => setFeedbackSession(null)} />
+      )}
 
       <Sheet open={mobileDrawer === "navigation"} onOpenChange={(open) => setMobileDrawer(open ? "navigation" : null)}>
         <SheetContent side="left" className="atlas-workspace w-[min(88vw,20rem)] border-atlas-border bg-atlas-sidebar p-0 text-atlas-foreground sm:max-w-none">
