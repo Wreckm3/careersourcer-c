@@ -177,7 +177,9 @@ SET LOCAL ROLE authenticated;
 SELECT is((public.atlas_beta_access_grant(current_setting('test.beta_expired_id')::uuid,25)->>'credit_allowance')::integer,
   25,'operator can set another bounded allowance');
 RESET ROLE;
-UPDATE public.atlas_beta_access SET expires_at=now()-interval '1 second'
+UPDATE public.atlas_beta_access
+SET granted_at=pg_catalog.clock_timestamp()-interval '31 days',
+    expires_at=pg_catalog.clock_timestamp()-interval '1 second'
 WHERE user_id=current_setting('test.beta_expired_id')::uuid;
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_expired_id'),true);
 SET LOCAL ROLE authenticated;
