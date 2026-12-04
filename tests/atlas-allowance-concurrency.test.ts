@@ -174,6 +174,7 @@ test("concurrent beta allowance provisioning creates one bounded grant", { timeo
     assert.equal(grants, "1");
   } finally {
     await Promise.all([first.close(), second.close()]);
+    await admin.query(`DELETE FROM public.atlas_beta_access WHERE user_id=${quote(userId)};`);
     await admin.query(`DELETE FROM auth.users WHERE id IN (${quote(operatorId)},${quote(userId)});`);
     await admin.close();
   }
