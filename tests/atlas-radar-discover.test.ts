@@ -52,7 +52,7 @@ test("daily feed retains server entitlement checks, bounded retrieval and opt-in
   const worker = readFileSync("supabase/functions/atlas-radar-refresh/index.ts", "utf8");
   const retrieval = readFileSync("supabase/functions/_shared/atlas/radarDaily.ts", "utf8");
   assert.match(source, /ATLAS_RADAR_LIVE_ENABLED/);
-  assert.match(source, /resolveAtlasEntitlements\(subscription\.data/);
+  assert.match(source, /resolveAtlasEntitlements\(\s*subscription\.data/);
   assert.match(retrieval, /redirect: "error"/);
   assert.match(retrieval, /RADAR_MAX_BYTES/);
   assert.match(worker, /ATLAS_RADAR_DAILY_ENABLED/);
