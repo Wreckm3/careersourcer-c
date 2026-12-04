@@ -6,6 +6,12 @@ SELECT set_config('test.beta_paid_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_expired_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_admin_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_ordinary_id',gen_random_uuid()::text,true);
+SELECT set_config('test.beta_pro_allowance',
+  (SELECT monthly_credits::text FROM public.atlas_allowance_config WHERE tier='elite' AND active LIMIT 1),true);
+SELECT set_config('test.beta_builder_allowance',
+  (SELECT monthly_credits::text FROM public.atlas_allowance_config WHERE tier='builder' AND active LIMIT 1),true);
+SELECT set_config('test.beta_free_allowance',
+  (SELECT monthly_credits::text FROM public.atlas_allowance_config WHERE tier='free' AND active LIMIT 1),true);
 
 INSERT INTO auth.users (id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES
@@ -52,8 +58,9 @@ SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_operator_id
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*)::integer FROM public.atlas_beta_access_search('beta-free@')),1,'operator can search registered users by email prefix');
 SELECT is((public.atlas_beta_access_grant(current_setting('test.beta_free_id')::uuid,NULL)->>'credit_allowance')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='elite' AND active LIMIT 1),
+  current_setting('test.beta_pro_allowance')::integer,
   'grant defaults to the active bounded Pro allowance');
+RESET ROLE;
 SELECT ok((SELECT expires_at BETWEEN granted_at+interval '29 days' AND granted_at+interval '31 days'
   FROM public.atlas_beta_access WHERE user_id=current_setting('test.beta_free_id')::uuid),
   'new beta access expires after 30 days');
@@ -64,17 +71,19 @@ SELECT is((SELECT count(*)::integer FROM public.founder_atlas_entitlements
 SELECT is((SELECT count(*)::integer FROM public.atlas_founder_operators
   WHERE user_id=current_setting('test.beta_free_id')::uuid),0,'beta grant does not create operator privilege');
 
+SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_free_id'),true);
 SELECT is(public.has_beta_atlas_entitlement(),true,'active beta entitlement is server verified');
 SELECT is((public.get_my_atlas_beta_entitlement()->>'active')::boolean,true,'tester can see only their own active expiry');
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='elite' AND active LIMIT 1),
+  current_setting('test.beta_pro_allowance')::integer,
   'beta tester receives configured Pro credits');
+RESET ROLE;
 SELECT is(public.atlas_reserve_authorized_metered_request(current_setting('test.beta_free_id')::uuid,
   'beta-current-authorization','unpriced-beta-model',1,10,'elite')->>'reason',
   'pricing_unavailable','active beta passes entitlement guard but still requires verified pricing');
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='elite' AND active LIMIT 1),
+  current_setting('test.beta_pro_allowance')::integer,
   'repeated provisioning does not top up the beta wallet');
 SELECT is((SELECT count(*)::integer FROM public.atlas_allowance_grants
   WHERE user_id=current_setting('test.beta_free_id')::uuid AND tier='elite' AND grant_type='subscription'),1,
@@ -94,15 +103,17 @@ RESET ROLE;
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_operator_id'),true);
 SET LOCAL ROLE authenticated;
 SELECT throws_ok($$ SELECT public.atlas_beta_access_set_allowance(current_setting('test.beta_free_id')::uuid,
-  (SELECT monthly_credits+1 FROM public.atlas_allowance_config WHERE tier='elite' AND active LIMIT 1)) $$,
+  current_setting('test.beta_pro_allowance')::integer+1) $$,
   '22023','BETA_CREDIT_ALLOWANCE_OUT_OF_RANGE','allowance above configured Pro cap is rejected');
 SELECT is((public.atlas_beta_access_extend(current_setting('test.beta_free_id')::uuid,30)->>'expires_at') IS NOT NULL,
   true,'operator can extend an active trial by up to 30 days');
 SELECT is((public.atlas_beta_access_extend(current_setting('test.beta_free_id')::uuid,30)->>'expires_at') IS NOT NULL,
   true,'operator can extend again within the 90-day lifetime cap');
+RESET ROLE;
 SELECT ok((SELECT expires_at <= granted_at+interval '90 days'
   FROM public.atlas_beta_access WHERE user_id=current_setting('test.beta_free_id')::uuid),
   'cumulative extension never exceeds 90 days');
+SET LOCAL ROLE authenticated;
 SELECT throws_ok($$ SELECT public.atlas_beta_access_extend(current_setting('test.beta_free_id')::uuid,1) $$,
   '22023','BETA_ACCESS_MAXIMUM_90_DAYS','additional extension beyond the lifetime cap is rejected');
 SELECT throws_ok($$ SELECT public.atlas_beta_access_revoke(current_setting('test.beta_free_id')::uuid,'no') $$,
@@ -111,11 +122,13 @@ SELECT is(public.atlas_beta_access_revoke(current_setting('test.beta_free_id')::
   'operator can revoke access with a reason');
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_free_id'),true);
 SELECT is(public.has_beta_atlas_entitlement(),false,'revocation immediately removes beta authorization');
+RESET ROLE;
 SELECT is(public.atlas_reserve_authorized_metered_request(current_setting('test.beta_free_id')::uuid,
   'beta-revoked-authorization','unpriced-beta-model',1,10,'elite')->>'reason',
   'entitlement_required','revoked beta access is blocked at reservation time');
+SET LOCAL ROLE authenticated;
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='free' AND active LIMIT 1),
+  current_setting('test.beta_free_allowance')::integer,
   'revoked beta account returns to its underlying free allowance');
 RESET ROLE;
 
@@ -127,11 +140,14 @@ SELECT is((SELECT count(*)::integer FROM public.atlas_beta_access_audit(current_
   'grant, allowance, extensions and revocation are audited');
 SELECT is((public.atlas_beta_access_grant(current_setting('test.beta_paid_id')::uuid,40)->>'credit_allowance')::integer,
   40,'paid subscriber can receive a bounded beta allowance');
+RESET ROLE;
 SELECT is((SELECT tier::text FROM public.subscriptions WHERE user_id=current_setting('test.beta_paid_id')::uuid),
   'builder','grant preserves an existing paid subscription');
+SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_paid_id'),true);
 SELECT is(public.has_beta_atlas_entitlement(),true,'paid beta tester receives server-verified access');
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,40,'paid beta tester receives the configured custom allowance');
+RESET ROLE;
 SELECT is(public.atlas_reserve_authorized_metered_request(current_setting('test.beta_paid_id')::uuid,
   'paid-beta-current-authorization','unpriced-beta-model',1,10,'elite')->>'reason',
   'pricing_unavailable','active paid beta passes the Pro guard but still requires verified pricing');
@@ -146,8 +162,9 @@ SELECT is(public.atlas_beta_access_revoke(current_setting('test.beta_paid_id')::
   'paid beta access can be revoked');
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_paid_id'),true);
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='builder' AND active LIMIT 1),
+  current_setting('test.beta_builder_allowance')::integer,
   'revoked paid beta account returns to its configured paid allowance');
+RESET ROLE;
 SELECT is(public.atlas_reserve_authorized_metered_request(current_setting('test.beta_paid_id')::uuid,
   'paid-beta-revoked-authorization','unpriced-beta-model',1,10,'elite')->>'reason',
   'entitlement_required','revoked paid beta cannot retain Pro request authorization');
@@ -159,15 +176,19 @@ SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_operator_id
 SET LOCAL ROLE authenticated;
 SELECT is((public.atlas_beta_access_grant(current_setting('test.beta_expired_id')::uuid,25)->>'credit_allowance')::integer,
   25,'operator can set another bounded allowance');
+RESET ROLE;
 UPDATE public.atlas_beta_access SET expires_at=now()-interval '1 second'
 WHERE user_id=current_setting('test.beta_expired_id')::uuid;
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_expired_id'),true);
+SET LOCAL ROLE authenticated;
 SELECT is(public.has_beta_atlas_entitlement(),false,'expired beta entitlement no longer authorizes Pro');
+RESET ROLE;
 SELECT is(public.atlas_reserve_authorized_metered_request(current_setting('test.beta_expired_id')::uuid,
   'beta-expired-authorization','unpriced-beta-model',1,10,'elite')->>'reason',
   'entitlement_required','expired beta access is blocked at reservation time');
+SET LOCAL ROLE authenticated;
 SELECT is((public.ensure_atlas_allowance()->>'available')::integer,
-  (SELECT monthly_credits FROM public.atlas_allowance_config WHERE tier='free' AND active LIMIT 1),
+  current_setting('test.beta_free_allowance')::integer,
   'expired beta account returns to ordinary free allowance');
 RESET ROLE;
 
