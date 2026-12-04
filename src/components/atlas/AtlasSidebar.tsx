@@ -23,6 +23,8 @@ interface AtlasSidebarProps {
   email: string;
   name: string;
   tier: string;
+  tierLoading: boolean;
+  isFounder: boolean;
   recentMessages: AtlasConversationMessage[];
   currentMessages: AtlasConversationMessage[];
   activePanel: AtlasWorkspacePanel;
@@ -45,6 +47,8 @@ export function AtlasSidebar({
   email,
   name,
   tier,
+  tierLoading,
+  isFounder,
   recentMessages,
   currentMessages,
   activePanel,
@@ -223,9 +227,17 @@ export function AtlasSidebar({
           </Link>
         </Button>
         {!collapsed && (
-          <div className="mt-2 flex items-center justify-between px-2 text-[11px] text-atlas-muted">
-            <span>Subscription</span>
-            <span className="text-atlas-foreground">{tier}</span>
+          <div className="mt-2 px-2 text-[11px] text-atlas-muted">
+            <div className="flex items-center justify-between">
+              <span>{isFounder ? "Atlas access" : "Subscription"}</span>
+              <span className="text-atlas-foreground">{tierLoading ? "Checking…" : tier}</span>
+            </div>
+            {isFounder && !tierLoading && (
+              <div className="mt-1 flex items-center justify-between">
+                <span className="rounded-full border border-atlas-accent/40 px-1.5 py-0.5 font-medium text-atlas-accent">Founder</span>
+                <span className="text-atlas-foreground">Complimentary billing</span>
+              </div>
+            )}
           </div>
         )}
       </footer>
