@@ -80,7 +80,7 @@ export default function AtlasWorkspace() {
   const { user, loading: authLoading } = useAuth();
   const { progress } = useProgress();
   const { tier: subscriptionTier, loading: subscriptionLoading } = useSubscription();
-  const { tier: atlasTier, loading: atlasTierLoading, isFounder } = useAtlasEffectiveTier();
+  const { tier: atlasTier, loading: atlasTierLoading, isFounder, isBetaTester, betaExpiresAt } = useAtlasEffectiveTier();
   const atlasCredits = useAtlasCredits();
   const refreshAtlasCredits = atlasCredits.refresh;
   const phases = usePhases(progress.selectedPath);
@@ -443,6 +443,8 @@ export default function AtlasWorkspace() {
       tier={PLANS[atlasTier].name}
       tierLoading={atlasTierLoading}
       isFounder={isFounder}
+      isBetaTester={isBetaTester}
+      betaExpiresAt={betaExpiresAt}
       recentMessages={historyMessages}
       currentMessages={messages}
       activePanel={activePanel}

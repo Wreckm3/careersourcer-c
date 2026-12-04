@@ -20,12 +20,18 @@ Deno.serve(async req => {
     const db = createClient(url, anon, { global: { headers: { Authorization: `Bearer ${token}` } }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
     const { data: auth, error } = await db.auth.getUser(token);
     if (error || !auth.user || auth.user.is_anonymous) return reply({ error: "Sign in first" }, 401);
-    const [subscription, founder] = await Promise.all([
+    const [subscription, founder, beta] = await Promise.all([
       db.from("subscriptions").select("tier,status,current_period_end").eq("user_id", auth.user.id).maybeSingle(),
       db.rpc("has_founder_atlas_entitlement"),
+      db.rpc("has_beta_atlas_entitlement"),
     ]);
     if (subscription.error) return reply({ error: "Radar access unavailable" }, 503);
-    if (resolveAtlasEntitlements(subscription.data, new Date(), founder.error ? false : founder.data).tier !== "elite") return reply({ error: "Radar requires Pro" }, 403);
+    if (resolveAtlasEntitlements(
+      subscription.data,
+      new Date(),
+      founder.error ? false : founder.data,
+      beta.error ? false : beta.data,
+    ).tier !== "elite") return reply({ error: "Radar requires Pro" }, 403);
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!serviceKey) return reply({ error: "Radar unavailable" }, 503);
     const service = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });

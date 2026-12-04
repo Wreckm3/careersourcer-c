@@ -6,6 +6,7 @@ import { limitAtlasRequestMessages } from "../src/lib/atlas/conversationHistory"
 import { mergeAtlasText, parseAtlasSseFrame, requireAtlasAnswer } from "../src/lib/atlas/sse";
 import {
   isCurrentAtlasEntitlementRequest,
+  getVerifiedAtlasBetaEntitlement,
   isVerifiedAtlasFounder,
   resolveAtlasEffectiveTier,
 } from "../src/lib/atlas/effectiveTier";
@@ -15,7 +16,9 @@ import {
 } from "../src/lib/subscriptionState";
 import {
   authorizeAtlasFeature,
+  getAtlasFeatureMinimumTier,
   getBearerToken,
+  isAtlasBetaEntitlement,
   isAtlasFounderEntitlement,
   resolveAtlasEntitlements,
   resolveAtlasRateLimit,
@@ -402,6 +405,12 @@ describe("Atlas provider configuration", () => {
 });
 
 describe("Atlas server entitlements", () => {
+  it("uses the feature entitlement map for reservation guards", () => {
+    assert.equal(getAtlasFeatureMinimumTier("mentorship"), "free");
+    assert.equal(getAtlasFeatureMinimumTier("memory"), "builder");
+    assert.equal(getAtlasFeatureMinimumTier("research"), "elite");
+  });
+
   it("gives only a server-confirmed founder the Pro entitlement", () => {
     const founder = resolveAtlasEntitlements(
       { tier: "free", status: "active" },
@@ -431,6 +440,31 @@ describe("Atlas server entitlements", () => {
     assert.equal(ordinaryAdmin.tier, "free");
     assert.equal(forgedStringClaim.tier, "free");
     assert.equal(forgedObjectClaim.tier, "free");
+  });
+
+  it("grants beta Pro only from a server-verified beta entitlement", () => {
+    const expiresAt = "2027-01-01T00:00:00.000Z";
+    const active = resolveAtlasEntitlements(
+      { tier: "free", status: "active" },
+      new Date("2026-12-01T00:00:00.000Z"),
+      false,
+      true,
+    );
+    const expiredBeta = resolveAtlasEntitlements(
+      { tier: "builder", status: "active" },
+      new Date("2026-12-01T00:00:00.000Z"),
+      false,
+      false,
+    );
+
+    assert.equal(isAtlasBetaEntitlement(true), true);
+    assert.equal(active.tier, "elite");
+    assert.equal(expiredBeta.tier, "builder");
+    assert.equal(isAtlasBetaEntitlement({ active: true }), false);
+    assert.ok(getVerifiedAtlasBetaEntitlement({ active: true, expires_at: expiresAt }, null, new Date("2026-12-01T00:00:00.000Z")));
+    assert.equal(getVerifiedAtlasBetaEntitlement({ active: true, expires_at: expiresAt }, new Error("RPC failed")), null);
+    assert.equal(getVerifiedAtlasBetaEntitlement({ active: true, expires_at: "invalid" }), null);
+    assert.equal(getVerifiedAtlasBetaEntitlement({ active: true, expires_at: "2020-01-01T00:00:00.000Z" }), null);
   });
 
   it("maps existing subscription identifiers to cumulative Basic, Plus, and Pro products", () => {
@@ -513,6 +547,8 @@ describe("Atlas frontend founder entitlement", () => {
       request: originalRequest,
       tier: "elite" as const,
       isFounder: true,
+      isBetaTester: false,
+      betaExpiresAt: null,
     };
 
     assert.equal(isCurrentAtlasEntitlementRequest(resolution, originalRequest), true);

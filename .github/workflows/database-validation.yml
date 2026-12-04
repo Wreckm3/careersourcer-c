@@ -6,6 +6,7 @@ on:
       - database-test
       - "test/**"
       - fix/atlas-founder-entitlement-ui
+      - feat/atlas-beta-access
   pull_request:
     branches:
       - database-test
@@ -27,6 +28,7 @@ jobs:
         github.event_name != 'workflow_dispatch' ||
         github.ref_name == 'database-test' ||
         github.ref_name == 'fix/atlas-founder-entitlement-ui' ||
+        github.ref_name == 'feat/atlas-beta-access' ||
         startsWith(github.ref_name, 'test/')
       }}
     runs-on: ubuntu-latest

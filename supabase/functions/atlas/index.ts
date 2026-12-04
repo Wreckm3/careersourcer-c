@@ -15,6 +15,7 @@ import {
 } from "../_shared/atlas/provider.ts";
 import {
   authorizeAtlasFeature,
+  getAtlasFeatureMinimumTier,
   getBearerToken,
   resolveAtlasEntitlements,
   resolveAtlasRateLimit,
@@ -259,7 +260,7 @@ Deno.serve(async (req) => {
     const parsed = Request.safeParse(body);
     if (!parsed.success) return json({ error: "Invalid Atlas request." }, 400);
 
-    const [subscriptionResult, founderEntitlementResult] = await Promise.all([
+    const [subscriptionResult, founderEntitlementResult, betaEntitlementResult] = await Promise.all([
       db
         .from("subscriptions")
         .select("tier,status,current_period_end")
@@ -268,6 +269,7 @@ Deno.serve(async (req) => {
       // Zero-argument RPC derives auth.uid() from the verified bearer token.
       // No frontend role, email, tier, or user ID can grant founder access.
       db.rpc("has_founder_atlas_entitlement"),
+      db.rpc("has_beta_atlas_entitlement"),
     ]);
     const { data: subscription, error: subscriptionError } = subscriptionResult;
     if (subscriptionError) {
@@ -279,10 +281,14 @@ Deno.serve(async (req) => {
       // Fail closed for founder access while preserving ordinary paid subscriptions.
       console.error("Atlas founder entitlement lookup failed", founderEntitlementResult.error.message);
     }
+    if (betaEntitlementResult.error) {
+      console.error("Atlas beta entitlement lookup failed", betaEntitlementResult.error.message);
+    }
     const entitlements = resolveAtlasEntitlements(
       subscription,
       new Date(),
       founderEntitlementResult.error ? false : founderEntitlementResult.data,
+      betaEntitlementResult.error ? false : betaEntitlementResult.data,
     );
     const featureAccess = authorizeAtlasFeature(entitlements, parsed.data.feature as AtlasFeature);
     if (!featureAccess.allowed) {
@@ -339,12 +345,13 @@ Deno.serve(async (req) => {
     if (!service) {
       return json({ error: "Atlas credits are temporarily unavailable." }, 503);
     }
-    const reserve = await service.rpc("atlas_reserve_metered_request", {
+    const reserve = await service.rpc("atlas_reserve_authorized_metered_request", {
       _user_id: auth.user.id,
       _request_id: requestId,
       _model: provider.model,
       _credits: route.worstCaseCredits,
       _max_output: route.maxOutputTokens,
+      _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
     });
     if (reserve.error || !reserve.data?.reserved || reserve.data.duplicate || !reserve.data.request_uuid) {
       return json({
@@ -352,7 +359,9 @@ Deno.serve(async (req) => {
           ? "Atlas does not have enough credits for this request."
           : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
-      }, reserve.data?.reason === "insufficient_credits" ? 402 : 503);
+      }, reserve.data?.reason === "insufficient_credits"
+        ? 402
+        : reserve.data?.reason === "entitlement_required" ? 403 : 503);
     }
     let trustedLessonContext: unknown = null;
     let teamTaskContext: Record<string, unknown> | null = null;
