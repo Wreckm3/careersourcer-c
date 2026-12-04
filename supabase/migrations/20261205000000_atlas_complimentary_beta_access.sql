@@ -95,7 +95,7 @@ DECLARE
   search_prefix text := pg_catalog.btrim(_email_prefix);
 BEGIN
   IF auth.uid() IS NULL OR NOT EXISTS (
-    SELECT 1 FROM public.atlas_founder_operators WHERE user_id = auth.uid()
+    SELECT 1 FROM public.atlas_founder_operators AS operator WHERE operator.user_id = auth.uid()
   ) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'ATLAS_OPERATOR_REQUIRED';
   END IF;
@@ -133,7 +133,7 @@ SET search_path = ''
 AS $$
 BEGIN
   IF auth.uid() IS NULL OR NOT EXISTS (
-    SELECT 1 FROM public.atlas_founder_operators WHERE user_id = auth.uid()
+    SELECT 1 FROM public.atlas_founder_operators AS operator WHERE operator.user_id = auth.uid()
   ) THEN
     RAISE EXCEPTION USING ERRCODE = '42501', MESSAGE = 'ATLAS_OPERATOR_REQUIRED';
   END IF;
@@ -388,7 +388,7 @@ DECLARE
   is_founder boolean := false;
   is_beta_tester boolean := false;
   has_subscription boolean := false;
-  v_tier public.subscription_tier := 'free';
+  v_tier public.subscription_tier := 'free'::public.subscription_tier;
   v_key text;
   v_renewal timestamptz;
   utc_now timestamp;
@@ -560,7 +560,7 @@ DECLARE
   has_subscription boolean := false;
   is_founder boolean := false;
   is_beta_tester boolean := false;
-  effective_tier public.subscription_tier := 'free';
+  effective_tier public.subscription_tier := 'free'::public.subscription_tier;
 BEGIN
   IF _user_id IS NULL OR _required_tier IS NULL THEN
     RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'ATLAS_ENTITLEMENT_REQUIRED';
