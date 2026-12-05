@@ -241,7 +241,7 @@ Deno.test({
           retention_reviewed_at=now(),retention_evidence_ref='synthetic-handler-retention',
           verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='synthetic-handler-adult',
           cooldown_until=NULL WHERE id=1;
-        UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id=1;
+        UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
         UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
       `);
 
@@ -281,7 +281,7 @@ Deno.test({
         throw new Error("The handler did not validate and persist the strict structured StudyFlow response");
       }
 
-      await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=true WHERE setting_id=1;`);
+      await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=true WHERE setting_id='atlas';`);
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
         SET created_at=clock_timestamp()-interval '2 minutes';`);
       const approvedClosedPilot = await request(betaToken, crypto.randomUUID());
@@ -294,7 +294,7 @@ Deno.test({
         throw new Error("Closed-pilot mode did not block an uninvited free account before provider dispatch");
       }
 
-      await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id=1;
+      await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
         UPDATE eligibility_private.age_declarations SET status='underage',
           adult_eligible_on=(now() AT TIME ZONE 'UTC')::date + 30 WHERE user_id=${quote(ids.beta)};`);
       const underage = await request(betaToken, crypto.randomUUID());
@@ -368,7 +368,7 @@ Deno.test({
           tokens_per_minute=8000,tokens_per_day=200000,account_requests_per_minute=4,
           account_requests_per_day=200,account_tokens_per_minute=2000,account_tokens_per_day=50000
           WHERE id=1;
-        UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false,updated_by=NULL WHERE setting_id=1;
+        UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false,updated_by=NULL WHERE setting_id='atlas';
         UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
         DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b'
           AND source='synthetic handler integration fixture';
