@@ -394,10 +394,14 @@ Deno.test({
         throw new Error("The shared provider cooldown did not prevent the next dispatch");
       }
 
+      // Start a new synthetic limiter window so this independent check reaches
+      // provider configuration even after the earlier security scenarios.
+      await executeSql(`UPDATE public.atlas_request_windows
+        SET window_started_at=clock_timestamp()-interval '2 minutes' WHERE user_id=${quote(ids.beta)};`);
       Deno.env.delete("GROQ_API_KEY");
       const missingSecret = await request(betaToken, crypto.randomUUID());
       if (missingSecret.status !== 503 || providerCalls !== callsAfterLimit) {
-        throw new Error("The handler did not fail closed when the provider secret was missing");
+        throw new Error(`The handler did not fail closed when the provider secret was missing: ${missingSecret.status}`);
       }
     } finally {
       globalThis.fetch = previousFetch;
