@@ -98,6 +98,35 @@ describe("Groq Atlas provider", () => {
     if (invalidUsage.kind === "complete") assert.equal(invalidUsage.usage, null);
   });
 
+  it("classifies truncated structured completions and malformed provider bodies as incomplete", async () => {
+    const schema = { name: "atlas_test", schema: { type: "object" } };
+    const truncated = await completeAtlasGroqStructured(config(), requestBody, schema, async () =>
+      new Response(JSON.stringify({
+        id: "synthetic-truncated",
+        model: "openai/gpt-oss-120b",
+        choices: [{ finish_reason: "length", message: { content: '{"answer":' } }],
+        usage: {
+          prompt_tokens: 12,
+          completion_tokens: 8,
+          total_tokens: 20,
+          prompt_tokens_details: { cached_tokens: 0 },
+          completion_tokens_details: { reasoning_tokens: 3 },
+        },
+      }), { headers: { "content-type": "application/json" } }),
+    );
+    assert.equal(truncated.kind, "incomplete");
+    if (truncated.kind === "incomplete") {
+      assert.equal(truncated.responseId, "synthetic-truncated");
+      assert.equal(truncated.usage?.outputTokens, 8);
+      assert.equal(truncated.usage?.reasoningTokens, 3);
+    }
+
+    const malformedBody = await completeAtlasGroqStructured(config(), requestBody, schema, async () =>
+      new Response('{"id":', { headers: { "content-type": "application/json" } }),
+    );
+    assert.deepEqual(malformedBody, { kind: "incomplete", responseId: null, usage: null });
+  });
+
   it("bounds and parses shared provider retry-after values", () => {
     assert.equal(parseAtlasRetryAfterSeconds("12", 0), 12);
     assert.equal(parseAtlasRetryAfterSeconds("0", 0), 1);

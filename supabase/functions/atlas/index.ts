@@ -27,7 +27,7 @@ import {
   resolveAtlasRateLimit,
   type AtlasFeature,
 } from "../_shared/atlas/entitlements.ts";
-import { routeAtlasRequest } from "../_shared/atlas/credits.ts";
+import { classifyAtlasCompletionOperation, routeAtlasRequest } from "../_shared/atlas/credits.ts";
 import { finalMeteredUsage, withMeteredSettlement, type MeteredUsage } from "../_shared/atlas/metering.ts";
 import { checkAtlasLunaInput, ATLAS_BETA_MODEL, ATLAS_MAX_INPUT_TOKENS } from "../_shared/atlas/inputPreflight.ts";
 import { mayUseAtlasProvider } from "../_shared/atlas/ageEligibility.ts";
@@ -344,6 +344,12 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         essentialMode: wallet.essential_mode,
         feature: parsed.data.feature,
         messageCharacters: parsed.data.messages.reduce((sum, message) => sum + message.content.length, 0),
+        operation: classifyAtlasCompletionOperation({
+          feature: parsed.data.feature,
+          lessonContext: parsed.data.lessonContext,
+          teamTaskId: parsed.data.teamTaskId,
+          studyFlowOperation: parsed.data.studyFlowOperation,
+        }),
       });
     } catch {
       return json({ error: "Atlas does not have enough credits for this request.", essentialMode: wallet.essential_mode }, 402);

@@ -27,26 +27,30 @@ authorizes activation. Never create synthetic approvals in a production database
    Prepare conservative shared limits of 28 requests/minute, 950 requests/day,
    7,500 tokens/minute and 190,000 tokens/day. The migration preserves any
    lower limits already configured by an operator, so verify the effective
-   values after an authorized deployment. The reviewed independent per-learner
-   defaults are 4 requests/minute, 200 requests/day, 4,000 tokens/minute
-   and 30,000 tokens/day. These are Atlas fairness controls, not Groq limits.
-   Both sets of rolling limits apply, so the per-learner cap can still reject
-   a request that fits the provider and shared Atlas budgets. The migration
-   does not increase an existing learner TPM setting: an existing 2,000 cap
-   stays at 2,000 until an operator explicitly applies a reviewed increase.
-   The migration only lowers the existing daily cap to at most 30,000 and
-   retains any stricter override. The quota-preflight uses the stricter configured per-request input
-   ceiling after reserving maximum completion tokens. The atomic reservation
-   separately accounts for other requests already in the rolling windows.
+   values after an authorized deployment. The independent per-learner limits
+   are 4 requests/minute, 200 requests/day,
+   30,000 tokens/day, and a proposed TPM ceiling of 5,500. These are Atlas
+   fairness controls, not Groq limits. Both shared and per-learner rolling
+   limits apply. The new migration changes only the column default to 5,500;
+   it does not change the existing singleton value, which remains 2,000 on the
+   current migration chain. The migration that established 4,000 as the
+   previous default also retained any existing TPM setting. The existing daily
+   cap is lowered to at most 30,000 while retaining any stricter override.
+   Preflight reserves the operation's full completion allowance, including
+   reasoning tokens, before calculating the allowed input bound. The atomic
+   reservation separately accounts for requests already in the rolling
+   windows.
 
-   After a separate deployment authorization, a privileged operator may review
-   the actual singleton values and change the TPM only if the current value is
-   the value expressly approved for increase. For example, **only if the
-   existing 2,000 limit has been reviewed and the 4,000 increase approved**:
+   After a separate deployment authorization and explicit approval of the
+   5,500 proposal, a privileged operator may review the singleton values and
+   apply the TPM change only if the current value is exactly the reviewed
+   2,000 value. This compare-and-set intentionally touches no request limit,
+   daily token limit, shared quota, spending limit, compliance state, or
+   emergency control:
 
    ```sql
    UPDATE public.atlas_groq_limit_config
-   SET account_tokens_per_minute = 4000
+   SET account_tokens_per_minute = 5500
    WHERE id = 1 AND enabled = false
      AND account_tokens_per_minute = 2000
      AND account_tokens_per_day = 30000
@@ -56,18 +60,23 @@ authorizes activation. Never create synthetic approvals in a production database
    ```
 
    A zero-row result means a value or control differs from this example; stop
-   and review rather than overwriting it. If the daily cap is deliberately
-   lower, use that reviewed value in the comparison and retain it. Record the approval
-   through the organization's change-control process. This SQL does not enable
-   Groq, alter emergency shutdown, or replace the independent financial and
-   eligibility checks. Do not execute it during preparation.
+   and review rather than overwriting it. If any operator-set TPM is lower
+   than 5,500 or the daily cap is lower than 30,000, retain that restriction
+   unless separately reviewed and approved. Record the decision through
+   change control. This SQL does not enable Groq, alter emergency shutdown,
+   or replace financial and eligibility checks. Do not execute it during
+   preparation.
 
-   Admission is not a quality guarantee. With the current 700-token completion
-   cap, a compact schema-valid synthetic roadmap used 186 visible tokens, but
-   a more detailed valid example used 1,231 before reasoning. Actual reasoning
-   consumption is unknown until observed, and is included in the same output
-   cap. Review completion limits and representative quality before enabling
-   beta StudyFlow; increasing output also reduces the input budget under TPM.
+   Server-owned completion allowances are 700 tokens for ordinary conversation,
+   1,000 for curriculum guidance, 1,000 for StudyFlow assessments, and 2,000
+   for roadmap generation and revision. Reasoning is included, not added on
+   top. Synthetic fixtures fit under the 5,500 TPM proposal: the largest
+   mature-context sample reserves 5,128 tokens (3,128 input and 2,000
+   completion). A compact schema-valid synthetic roadmap used 186 visible
+   tokens, while an intentionally detailed valid fixture used 7,499. These
+   checks establish quota fit and schema behavior only, not model quality or
+   likely output length. Larger completion allowances reduce available input
+   budget under both shared and per-learner TPM.
 
 ## Manual verification and approval
 
@@ -81,6 +90,23 @@ authorizes activation. Never create synthetic approvals in a production database
    verified financial cap and the account quota after maximum output. Round
    costs conservatively. Verify the stored source and expiry independently.
    Never use free-tier status as a zero rate or invent an evidence reference.
+   Before enabling the gate, inspect the maximum reservation with the actual
+   verified rates and proposed roadmap budget:
+
+   ```sql
+   SELECT model, input_token_ceiling, input_rate, cached_rate, output_rate,
+          ceil((input_rate::numeric * input_token_ceiling
+              + output_rate::numeric * 2000) / 1000000)::bigint
+            AS roadmap_reservation_micro_kes,
+          verified_until, source
+   FROM public.atlas_verified_metering_rates
+   WHERE model = 'openai/gpt-oss-120b'
+     AND verified_until > now();
+   ```
+
+   Compare this maximum reservation and the planned five-call total against
+   the currently configured individual and global daily spend headroom. Do
+   not raise either cap to make the test pass.
 3. Complete genuine review of provider terms, data retention settings and the
    adult-only policy. Record actual review timestamps and restricted evidence
    through the authorized `atlas_groq_set_compliance` flow. Independently
@@ -102,15 +128,84 @@ authorizes activation. Never create synthetic approvals in a production database
    reviewed migrations first, then the matching Edge Function and client using
    the established authorized deployment workflow. Confirm provider gate and
    emergency shutdown remain closed while checking the deployment.
-2. Verify the server-only provider secrets and exact model identifier without
-   printing them. Verify the pricing row, configured global and account request
-   and token quotas, spending limits, compliance records, adult reviews and
-   beta entitlements. Never infer approval from a secret being configured.
-3. After a separate explicit go-live decision, the authorized operator may
-   enable the Groq gate and release emergency shutdown through approved controls.
-   Observe one explicitly approved synthetic adult smoke test; investigate any
-   uncertain result before permitting another dispatch. Closely monitor costs,
-   failures and the safety gates throughout the controlled beta.
+2. Verify server-only Supabase Function secrets without printing their values:
+   `ATLAS_PROVIDER=groq`, `ATLAS_MODEL=openai/gpt-oss-120b`, and
+   `GROQ_API_KEY`. Set them only in the approved secret manager, never in the
+   browser, repository, or build logs. Verify the pricing row, configured
+   quotas, spending headroom, compliance records, independent adult review,
+   and beta entitlement. A configured secret is not approval.
+3. After genuine terms, retention, privacy, and adult-policy reviews, a
+   Founder operator records only real opaque evidence references using the
+   authenticated `atlas_groq_set_compliance(true, terms_ref, retention_ref,
+   adult_policy_ref)` RPC. This records the actual review timestamp but does
+   not enable generation. Do not run this during preparation or use placeholder
+   evidence.
+4. With the Groq gate still disabled and emergency shutdown still active, a
+   privileged operator reviews the row and uses the compare-and-set above only
+   if the exact existing TPM value and separate approval match. Recheck all
+   configured request, token, and financial limits after the change.
+5. Once pricing and all quota checks pass, a privileged operator may open the
+   Groq gate while the emergency shutdown remains active:
+
+   ```sql
+   UPDATE public.atlas_groq_limit_config
+   SET enabled = true
+   WHERE id = 1 AND enabled = false AND compliance_enabled = true
+     AND requests_per_minute <= 28 AND requests_per_day <= 950
+     AND tokens_per_minute <= 7500 AND tokens_per_day <= 190000
+     AND account_requests_per_minute <= 4 AND account_requests_per_day <= 200
+     AND account_tokens_per_minute <= 5500 AND account_tokens_per_day <= 30000
+     AND EXISTS (SELECT 1 FROM public.atlas_financial_controls
+                 WHERE id = 1 AND emergency_shutdown = true)
+     AND EXISTS (SELECT 1 FROM public.atlas_verified_metering_rates
+                 WHERE model = 'openai/gpt-oss-120b' AND verified_until > now())
+   RETURNING enabled;
+   ```
+
+   Stop if this returns no row; do not relax any predicate or quota to force
+   activation. Only after a second, explicit go-live decision should the
+   authorized operator release emergency shutdown through the existing
+   Founder control. Generation remains blocked until that approved action.
+6. Follow the bounded smoke-test plan below. Stop on the first unexpected
+   result; investigate uncertain dispatches and reconcile them before any
+   deliberate new request.
+
+## Bounded live smoke-test plan (requires later approval)
+
+Do not run this plan as part of this change. It requires genuine compliance
+verification, current independent adult review, confirmed provider pricing and
+limits, a named on-call operator, and a separate explicit activation approval.
+Use one operator-controlled test account with synthetic learner content only;
+do not use real learner details or fabricate an age review. Grant temporary
+beta access through the Founder Control Centre only after approval.
+
+1. Confirm the test account's current independent adult review, beta expiry,
+   server-selected Pro tier, pricing snapshot, and that no paid subscription
+   or payment is created. Confirm the configured 5,500 TPM, 30,000 TPD,
+   4 RPM, and 200 RPD learner limits, plus shared limits of 7,500 TPM,
+   190,000 TPD, 28 RPM, and 950 RPD. Confirm spending caps and emergency
+   controls are unchanged.
+2. Run at most five requests, one per rolling minute, stopping immediately on
+   any error: ordinary conversation (700); curriculum guidance (1,000);
+   roadmap generation (2,000); StudyFlow assessment (1,000); roadmap revision
+   (2,000). After generation, approve the fictional roadmap in the tester UI
+   and submit synthetic evidence against one saved lesson before requesting
+   assessment; those manual steps do not call the model. Use only short
+   fictional learner goals, evidence, and roadmap text. Preflight must fit each
+   verified input bound plus its full completion cap within 5,500 TPM,
+   30,000 TPD, and the shared ceilings. Do not shorten required safety
+   instructions or essential learning context to force fit.
+3. Verify the operation ID, server-selected completion cap, response status,
+   metered input/output/reasoning usage, credit and KES reservation/settlement,
+   and saved roadmap state using existing authorized monitoring. Reasoning
+   must be counted within output tokens once. Do not log prompts or expose
+   another user's usage. Do not automatically retry any uncertain request;
+   stop, preserve evidence, and reconcile before deciding whether a new
+   operation is appropriate.
+4. Stop after these five requests regardless of success. This bounded smoke
+   test checks dispatch, quota and accounting behavior only; it is not evidence
+   of teaching quality, production readiness, compliance, or broad beta
+   acceptance.
 
 ## Pause and rollback
 

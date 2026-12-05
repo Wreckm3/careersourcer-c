@@ -20,6 +20,11 @@ branch has not changed production settings, secrets, pricing, or data.
   request idempotency, and shared cooldown. Groq's independent adult review
   and the existing age declaration are both checked at reservation and again
   immediately before dispatch.
+- The server derives operation completion allowances: conversation 700,
+  curriculum guidance and StudyFlow assessment 1,000, roadmap generation and
+  revision 2,000. The same cap is used for input preflight, quota reservation,
+  provider dispatch, and verified settlement; reasoning remains included in
+  completion usage.
 - Groq streaming is normalized to Atlas events. Usage is accepted only when
   input, output, cached, total, response ID, and reasoning-token fields are
   internally consistent. Reasoning tokens remain an audited subset of output.
@@ -30,6 +35,10 @@ branch has not changed production settings, secrets, pricing, or data.
   remain held for evidence-backed reconciliation through the existing
   financial reconciliation flow, with a Groq wrapper that records reasoning
   usage.
+- Incomplete StudyFlow responses are never persisted. A response with a valid
+  provider ID and usage is metered once; an unreadable or unpriced response
+  remains uncertain and held for reconciliation. Durable request identity
+  prevents automatic redispatch of the same operation.
 
 ## Default-off gates and remaining prerequisites
 
@@ -37,6 +46,10 @@ No Groq pricing row is seeded. The database config starts with both
 `atlas_groq_limit_config.enabled = false` and `compliance_enabled = false`.
 The internal default quota values are safeguards, not proof of the limits or
 pricing available to a real Groq account.
+The 5,500 per-learner TPM proposal changes only the column default. It does not
+raise the existing singleton value; any increase requires the reviewed,
+compare-and-set operator procedure in
+[the controlled beta activation runbook](./atlas-controlled-beta-activation.md).
 
 Before any activation, an authorized rollout must independently confirm:
 

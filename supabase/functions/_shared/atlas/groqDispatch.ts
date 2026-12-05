@@ -74,7 +74,7 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
     if (result.responseId) await input.onResponseId(result.responseId);
     const usage = meteredUsage(result.usage);
     if (usage) input.onUsage(usage);
-    if (result.kind === "complete") await input.onRelease();
+    if (result.kind === "complete" || result.responseId && usage) await input.onRelease();
     return result.kind === "complete" && usage
       ? { kind: "structured", outputText: result.outputText, usage }
       : { kind: "incomplete", usage };

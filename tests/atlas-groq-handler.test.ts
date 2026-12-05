@@ -63,12 +63,18 @@ Deno.test({
     let providerCalls = 0;
     let diagnoseReservation = false;
     let providerMode: "success" | "interrupted" | "rate_limit" = "success";
+    let structuredMode: "complete" | "truncated" | "malformed_body" = "complete";
+    const providerOutputCaps: number[] = [];
 
     globalThis.fetch = async (input, init) => {
       const requestUrl = input instanceof Request ? input.url : String(input);
       if (requestUrl.startsWith("https://api.groq.com/")) {
         providerCalls++;
         const providerRequest = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        if (typeof providerRequest.max_completion_tokens !== "number") {
+          throw new Error("Groq request omitted its server completion allowance");
+        }
+        providerOutputCaps.push(providerRequest.max_completion_tokens);
         if (providerMode === "rate_limit") {
           return new Response('{"error":{"code":"rate_limit"}}', {
             status: 429,
@@ -84,6 +90,9 @@ Deno.test({
           );
         }
         if (providerRequest.response_format) {
+            if (structuredMode === "malformed_body") {
+              return new Response('{"id":', { headers: { "content-type": "application/json" } });
+            }
           const structured = {
             message: "A synthetic roadmap for testing.",
             roadmap: {
@@ -119,7 +128,12 @@ Deno.test({
           return new Response(JSON.stringify({
             id: `synthetic-structured-handler-${providerCalls}`,
             model: "openai/gpt-oss-120b",
-            choices: [{ finish_reason: "stop", message: { content: JSON.stringify(structured) } }],
+            choices: [{
+              finish_reason: structuredMode === "truncated" ? "length" : "stop",
+              message: { content: structuredMode === "truncated"
+                ? JSON.stringify(structured).slice(0, -20)
+                : JSON.stringify(structured) },
+            }],
             usage: {
               prompt_tokens: 40,
               completion_tokens: 20,
@@ -181,8 +195,13 @@ Deno.test({
       const row = (await executeSql(`
         SELECT jsonb_build_object(
           'status', request.status,
+          'input_tokens', request.input_tokens,
+          'output_tokens', request.output_tokens,
           'reasoning_tokens', request.reasoning_tokens,
-          'provider_response_id', snapshot.provider_response_id
+          'provider_response_id', snapshot.provider_response_id,
+          'output_token_ceiling', snapshot.output_token_ceiling,
+          'reserved_tokens', (SELECT reserved_tokens FROM public.atlas_groq_rate_reservations
+            WHERE request_uuid=request.id)
         )::text
         FROM public.atlas_usage_requests AS request
         JOIN public.atlas_metering_snapshots AS snapshot ON snapshot.request_uuid=request.id
@@ -190,9 +209,25 @@ Deno.test({
       `)).trim();
       return row ? JSON.parse(row) as {
         status: string;
+        input_tokens: number;
+        output_tokens: number;
         reasoning_tokens: number | null;
         provider_response_id: string | null;
+        output_token_ceiling: number;
+        reserved_tokens: number;
       } : null;
+    };
+
+    const readStudyFlowState = async () => {
+      const row = (await executeSql(`
+        SELECT jsonb_build_object(
+          'status', status, 'revision', revision, 'proposal_id', proposal_id,
+          'proposed_roadmap', proposed_roadmap, 'active_roadmap', active_roadmap
+        )::text
+        FROM public.atlas_studyflows
+        WHERE user_id=${quote(ids.beta)} AND branch_id='synthetic-path';
+      `)).trim();
+      return row ? JSON.parse(row) as Record<string, unknown> : null;
     };
 
     const request = (
@@ -247,8 +282,8 @@ Deno.test({
           provider_terms_reviewed_at=now(),provider_terms_evidence_ref='synthetic-handler-terms',
           retention_reviewed_at=now(),retention_evidence_ref='synthetic-handler-retention',
           verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='synthetic-handler-adult',
-          cooldown_until=NULL,account_requests_per_minute=30,
-          account_tokens_per_minute=8000 WHERE id=1;
+          cooldown_until=NULL,account_requests_per_minute=4,
+          account_tokens_per_minute=5500 WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
         UPDATE public.atlas_financial_controls
           SET emergency_shutdown=false,individual_daily_budget_micro_kes=10000000 WHERE id=1;
@@ -263,7 +298,10 @@ Deno.test({
       }
       const settled = await readUsageRequest(ids.beta, successRequestId);
       if (settled?.status !== "settled" || settled.reasoning_tokens !== 3 ||
-        settled.provider_response_id !== "synthetic-success-handler-1") {
+        settled.output_tokens !== 8 || settled.output_token_ceiling !== 700 ||
+        settled.reserved_tokens <= settled.output_token_ceiling ||
+        settled.provider_response_id !== "synthetic-success-handler-1" ||
+        providerOutputCaps[0] !== 700) {
         throw new Error("The handler did not settle verified Groq usage correctly");
       }
       const callsAfterSuccess = providerCalls;
@@ -302,10 +340,14 @@ Deno.test({
 
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
           SET created_at=clock_timestamp()-interval '2 minutes';
+        UPDATE public.atlas_request_windows
+          SET window_started_at=clock_timestamp()-interval '2 minutes'
+          WHERE user_id=${quote(ids.beta)};
         INSERT INTO public.user_progress(user_id,selected_path)
           VALUES (${quote(ids.beta)},'synthetic-path')
           ON CONFLICT (user_id) DO UPDATE SET selected_path=EXCLUDED.selected_path;`);
-      const structuredResponse = await request(betaToken, crypto.randomUUID(), {
+      const structuredRequestId = crypto.randomUUID();
+      const structuredResponse = await request(betaToken, structuredRequestId, {
         studyFlowOperation: "generate",
         studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
         messages: [{
@@ -320,6 +362,60 @@ Deno.test({
       if (structuredResult.proposal?.title !== "Synthetic learning roadmap") {
         throw new Error("The handler did not validate and persist the strict structured StudyFlow response");
       }
+      const structuredUsage = await readUsageRequest(ids.beta, structuredRequestId);
+      if (structuredUsage?.status !== "settled" || structuredUsage.output_token_ceiling !== 2000 ||
+        structuredUsage.output_tokens !== 20 || structuredUsage.reasoning_tokens !== 3 ||
+        structuredUsage.reserved_tokens <= structuredUsage.output_token_ceiling ||
+        providerOutputCaps.at(-1) !== 2000) {
+        throw new Error("Roadmap generation did not reserve and meter its 2,000-token completion allowance");
+      }
+
+      await executeSql(`UPDATE public.atlas_groq_rate_reservations
+          SET created_at=clock_timestamp()-interval '2 minutes';
+        UPDATE public.atlas_request_windows
+          SET window_started_at=clock_timestamp()-interval '2 minutes'
+          WHERE user_id=${quote(ids.beta)};`);
+      const curriculumRequestId = crypto.randomUUID();
+      const curriculum = await request(betaToken, curriculumRequestId, { feature: "learning_continuity" });
+      if (!curriculum.ok) throw new Error(`Curriculum guidance failed: ${curriculum.status} ${await curriculum.text()}`);
+      await curriculum.text();
+      const curriculumUsage = await readUsageRequest(ids.beta, curriculumRequestId);
+      if (curriculumUsage?.status !== "settled" || curriculumUsage.output_token_ceiling !== 1000 ||
+        providerOutputCaps.at(-1) !== 1000) {
+        throw new Error("Curriculum guidance did not use its 1,000-token completion allowance");
+      }
+
+      const savedStudyFlow = await readStudyFlowState();
+      await executeSql(`UPDATE public.atlas_groq_rate_reservations
+          SET created_at=clock_timestamp()-interval '2 minutes';
+        UPDATE public.atlas_request_windows
+          SET window_started_at=clock_timestamp()-interval '2 minutes'
+          WHERE user_id=${quote(ids.beta)};`);
+      structuredMode = "truncated";
+      const truncatedRequestId = crypto.randomUUID();
+      const callsBeforeTruncated = providerCalls;
+      const truncated = await request(betaToken, truncatedRequestId, {
+        studyFlowOperation: "generate",
+        studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
+        messages: [{ role: "user", content: "Create a short roadmap for a synthetic learning topic." }],
+      });
+      const truncatedBody = await truncated.text();
+      const truncatedUsage = await readUsageRequest(ids.beta, truncatedRequestId);
+      if (truncated.status !== 502 || !truncatedBody.includes("saved learning work is unchanged") ||
+        providerCalls !== callsBeforeTruncated + 1 || truncatedUsage?.status !== "settled" ||
+        truncatedUsage.output_token_ceiling !== 2000 || truncatedUsage.reasoning_tokens !== 3 ||
+        JSON.stringify(await readStudyFlowState()) !== JSON.stringify(savedStudyFlow)) {
+        throw new Error("A truncated StudyFlow response was saved, retried, or not metered at its bounded allowance");
+      }
+      const truncatedReplay = await request(betaToken, truncatedRequestId, {
+        studyFlowOperation: "generate",
+        studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
+        messages: [{ role: "user", content: "Create a short roadmap for a synthetic learning topic." }],
+      });
+      if (truncatedReplay.status !== 409 || providerCalls !== callsBeforeTruncated + 1) {
+        throw new Error("The truncated StudyFlow request was automatically or repeatedly dispatched");
+      }
+      structuredMode = "complete";
 
       await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=true WHERE setting_id='atlas';`);
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
@@ -414,6 +510,40 @@ Deno.test({
       const missingSecret = await request(betaToken, crypto.randomUUID());
       if (missingSecret.status !== 503 || providerCalls !== callsAfterLimit) {
         throw new Error(`The handler did not fail closed when the provider secret was missing: ${missingSecret.status}`);
+      }
+
+      Deno.env.set("GROQ_API_KEY", "synthetic-not-a-secret");
+      providerMode = "success";
+      structuredMode = "malformed_body";
+      await executeSql(`UPDATE public.atlas_groq_limit_config SET cooldown_until=NULL WHERE id=1;
+        UPDATE public.atlas_groq_rate_reservations
+          SET created_at=clock_timestamp()-interval '2 minutes';
+        UPDATE public.atlas_request_windows
+          SET window_started_at=clock_timestamp()-interval '2 minutes'
+          WHERE user_id=${quote(ids.beta)};`);
+      const stateBeforeMalformed = await readStudyFlowState();
+      const malformedRequestId = crypto.randomUUID();
+      const callsBeforeMalformed = providerCalls;
+      const malformed = await request(betaToken, malformedRequestId, {
+        studyFlowOperation: "generate",
+        studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
+        messages: [{ role: "user", content: "Create a short roadmap for a synthetic learning topic." }],
+      });
+      const malformedText = await malformed.text();
+      const malformedUsage = await readUsageRequest(ids.beta, malformedRequestId);
+      if (malformed.status !== 502 || !malformedText.includes("saved learning work is unchanged") ||
+        providerCalls !== callsBeforeMalformed + 1 || malformedUsage?.status !== "uncertain" ||
+        malformedUsage.output_token_ceiling !== 2000 || malformedUsage.provider_response_id !== null ||
+        JSON.stringify(await readStudyFlowState()) !== JSON.stringify(stateBeforeMalformed)) {
+        throw new Error("An unreadable structured provider response was not held uncertain or changed saved learning work");
+      }
+      const malformedReplay = await request(betaToken, malformedRequestId, {
+        studyFlowOperation: "generate",
+        studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
+        messages: [{ role: "user", content: "Create a short roadmap for a synthetic learning topic." }],
+      });
+      if (malformedReplay.status !== 409 || providerCalls !== callsBeforeMalformed + 1) {
+        throw new Error("An uncertain structured request was automatically or repeatedly dispatched");
       }
     } finally {
       globalThis.fetch = previousFetch;

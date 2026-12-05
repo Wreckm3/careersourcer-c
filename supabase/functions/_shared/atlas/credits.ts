@@ -1,4 +1,12 @@
 export type AtlasProcessingLevel = "auto" | "instant" | "think" | "deep";
+export type AtlasCompletionOperation =
+  | "conversation"
+  | "curriculum_guidance"
+  | "studyflow_assessment"
+  | "roadmap_generation"
+  | "roadmap_revision";
+
+type StudyFlowOperation = "generate" | "revise" | "assess";
 
 export interface AtlasRoutingContext {
   tier: "free" | "builder" | "professional" | "elite";
@@ -7,6 +15,7 @@ export interface AtlasRoutingContext {
   feature: string;
   messageCharacters: number;
   processingLevel?: AtlasProcessingLevel;
+  operation?: AtlasCompletionOperation;
 }
 
 export interface AtlasRoutingResult {
@@ -25,6 +34,29 @@ const LEVEL_COSTS: Record<AtlasProcessingLevel, { credits: number; tokens: numbe
   deep: { credits: 20, tokens: 2800 },
 };
 
+const OPERATION_OUTPUT_TOKENS: Record<AtlasCompletionOperation, number> = {
+  conversation: 700,
+  curriculum_guidance: 1000,
+  studyflow_assessment: 1000,
+  roadmap_generation: 2000,
+  roadmap_revision: 2000,
+};
+
+export function classifyAtlasCompletionOperation(input: {
+  feature: string;
+  lessonContext?: unknown;
+  teamTaskId?: string;
+  studyFlowOperation?: StudyFlowOperation;
+}): AtlasCompletionOperation {
+  if (input.studyFlowOperation === "assess") return "studyflow_assessment";
+  if (input.studyFlowOperation === "generate") return "roadmap_generation";
+  if (input.studyFlowOperation === "revise") return "roadmap_revision";
+  if (input.lessonContext != null || input.teamTaskId || input.feature === "learning_continuity") {
+    return "curriculum_guidance";
+  }
+  return "conversation";
+}
+
 export function routeAtlasRequest(context: AtlasRoutingContext): AtlasRoutingResult {
   const essentialMode = context.essentialMode || context.availableCredits <= 20;
   const requested = context.processingLevel ?? "auto";
@@ -42,12 +74,15 @@ export function routeAtlasRequest(context: AtlasRoutingContext): AtlasRoutingRes
   if (finalCost.credits > context.availableCredits) {
     throw new Error("Atlas credits unavailable");
   }
+  const maxOutputTokens = context.operation
+    ? OPERATION_OUTPUT_TOKENS[context.operation]
+    : finalCost.tokens;
 
   return {
     level,
-    maxOutputTokens: finalCost.tokens,
+    maxOutputTokens,
     worstCaseCredits: finalCost.credits,
-    worstCaseBudgetMicroKes: BigInt(finalCost.tokens) * 250n,
+    worstCaseBudgetMicroKes: BigInt(maxOutputTokens) * 250n,
     essentialMode,
     reason: essentialMode ? "Essential Mentorship Mode" : "Standard mode",
   };
