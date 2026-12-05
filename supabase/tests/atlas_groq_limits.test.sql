@@ -11,13 +11,13 @@ UPDATE public.atlas_groq_limit_config SET enabled=true,compliance_enabled=true,
   retention_reviewed_at=now(),retention_evidence_ref='retention-test-001',
   verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='adult-test-001'
 WHERE id=1;
-SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','unpriced',1,100,200,'free')->>'reason','pricing_unavailable','no verified pricing fails closed');
-INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
-VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic test fixture only');
 INSERT INTO eligibility_private.age_declarations(user_id,status)
 VALUES ('ce000000-0000-4000-8000-000000000001','adult');
 INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref)
 VALUES ('ce000000-0000-4000-8000-000000000001','adult_18_plus','approved',now(),now()+interval '1 day','groq-test-001');
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','unpriced',1,100,200,'free')->>'reason','pricing_unavailable','no verified pricing fails closed');
+INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
+VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic test fixture only');
 UPDATE eligibility_private.account_reviews SET decision='withdrawn'
 WHERE user_id='ce000000-0000-4000-8000-000000000001';
 SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','no-independent-review',1,100,200,'free')->>'reason','provider_eligibility_required','self-declared adult status alone cannot authorize Groq');
