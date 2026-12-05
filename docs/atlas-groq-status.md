@@ -65,13 +65,16 @@ in-flight requests are handled. Do not delete usage or reconciliation records.
 
 Local Groq/provider/StudyFlow and Atlas tests, app TypeScript, Deno Edge Function
 and request-handler integration-test type-check, ESLint, and production build
-pass with local placeholder build variables. The workflow now exercises the
-actual request handler against synthetic Supabase users and a stubbed Groq
-response, including strict StudyFlow, settlement, interruption, eligibility,
-closed-pilot, shutdown, duplicate request, and cooldown cases. That
-request-handler test, migrations, pgTAP, and multi-session database tests still
-require isolated Supabase/Docker CI; they have not run locally. No live Groq
-request or learner data was used.
+pass with local placeholder build variables. Isolated database CI run
+[95](https://github.com/Wreckm3/careersourcer-c/actions/runs/47511314178)
+passed migrations, database lint, pgTAP, the synthetic request-handler test,
+collaboration and trusted-assessment concurrency tests, app/payment tests,
+Groq adapter tests, age eligibility tests, TypeScript, ESLint, and production
+build. The request-handler test covers strict StudyFlow, settlement,
+interruption, eligibility, closed-pilot, shutdown, duplicate request, and
+cooldown cases. Docker was unavailable locally, so database integration was
+validated in the isolated CI stack. No live Groq request or learner data was
+used.
 
 References: [Groq text generation](https://console.groq.com/docs/text-chat),
 [strict structured outputs](https://console.groq.com/docs/structured-outputs),
