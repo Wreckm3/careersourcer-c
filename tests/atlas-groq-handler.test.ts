@@ -250,7 +250,8 @@ Deno.test({
           cooldown_until=NULL,account_requests_per_minute=30,
           account_tokens_per_minute=8000 WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
-        UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
+        UPDATE public.atlas_financial_controls
+          SET emergency_shutdown=false,individual_daily_budget_micro_kes=10000000 WHERE id=1;
       `);
 
       const successRequestId = crypto.randomUUID();
@@ -385,7 +386,9 @@ Deno.test({
           account_requests_per_day=200,account_tokens_per_minute=2000,account_tokens_per_day=50000
           WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false,updated_by=NULL WHERE setting_id='atlas';
-        UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
+        UPDATE public.atlas_financial_controls
+          SET emergency_shutdown=false,global_daily_budget_micro_kes=2500000000,
+          individual_daily_budget_micro_kes=250000 WHERE id=1;
         DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b'
           AND source='synthetic handler integration fixture';
         DELETE FROM public.atlas_groq_rate_reservations
