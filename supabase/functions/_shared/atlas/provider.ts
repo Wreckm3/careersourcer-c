@@ -1,4 +1,4 @@
-export type AtlasProvider = "openai" | "lovable";
+export type AtlasProvider = "openai" | "lovable" | "groq";
 
 export const DEFAULT_ATLAS_PROVIDER_TIMEOUT_MS = 60_000;
 const MIN_ATLAS_PROVIDER_TIMEOUT_MS = 5_000;
@@ -94,17 +94,19 @@ export function resolveAtlasProviderConfig(readEnv: AtlasEnvironmentReader): Atl
   const configuredProvider = readServerEnv(readEnv, "ATLAS_PROVIDER", "ATLAS_MODEL_PROVIDER")?.toLowerCase();
   const provider: AtlasProvider = configuredProvider === undefined || configuredProvider === "openai"
     ? "openai"
-    : configuredProvider === "lovable"
-      ? "lovable"
+    : configuredProvider === "lovable" || configuredProvider === "groq"
+      ? configuredProvider
       : (() => { throw new AtlasProviderConfigurationError("Atlas provider selection is invalid."); })();
-  const model = readServerEnv(readEnv, "ATLAS_MODEL", provider === "openai" ? "OPENAI_MODEL" : "LOVABLE_MODEL");
-  const apiKey = readServerEnv(readEnv,
+  const model = provider === "groq"
+    ? readServerEnv(readEnv, "ATLAS_MODEL", "GROQ_MODEL") ?? "openai/gpt-oss-120b"
+    : readServerEnv(readEnv, "ATLAS_MODEL", provider === "openai" ? "OPENAI_MODEL" : "LOVABLE_MODEL");
+  const apiKey = provider === "groq" ? readServerEnv(readEnv, "GROQ_API_KEY") : readServerEnv(readEnv,
     "ATLAS_API_KEY",
     provider === "openai" ? "OPENAI_API_KEY" : "LOVABLE_API_KEY",
     provider === "openai" ? "ATLAS_OPENAI_API_KEY" : "ATLAS_LOVABLE_API_KEY",
   );
 
-  if (!model || !apiKey) {
+  if (!model || !apiKey || (provider === "groq" && model !== "openai/gpt-oss-120b")) {
     throw new AtlasProviderConfigurationError();
   }
 
@@ -130,6 +132,33 @@ export function atlasProviderDiagnostics(config: AtlasProviderConfig) {
 }
 
 export function buildAtlasProviderRequest(config: AtlasProviderConfig, body: Record<string, unknown>) {
+  if (config.provider === "groq") {
+    if (typeof body.instructions !== "string" || !Array.isArray(body.input) ||
+      !body.input.every((message) => {
+        const item = asRecord(message);
+        return (item?.role === "user" || item?.role === "assistant") && typeof item.content === "string";
+      }) || !Number.isSafeInteger(body.max_output_tokens) || (body.max_output_tokens as number) < 1) {
+      throw new AtlasProviderConfigurationError("Invalid Atlas Groq request.");
+    }
+    const text = asRecord(body.text);
+    const format = asRecord(text?.format);
+    return {
+      url: "https://api.groq.com/openai/v1/chat/completions",
+      init: {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: `Bearer ${config.apiKey}` },
+        body: JSON.stringify({
+          model: config.model,
+          messages: [{ role: "system", content: body.instructions }, ...body.input],
+          max_completion_tokens: body.max_output_tokens,
+          stream: true,
+          stream_options: { include_usage: true },
+          include_reasoning: false,
+          ...(format?.type === "json_object" ? { response_format: { type: "json_object" } } : {}),
+        }),
+      } satisfies RequestInit,
+    };
+  }
   const url = config.provider === "openai"
     ? "https://api.openai.com/v1/responses"
     : "https://ai.gateway.lovable.dev/v1/responses";
@@ -155,6 +184,71 @@ export function buildAtlasProviderRequest(config: AtlasProviderConfig, body: Rec
     body: JSON.stringify({ ...body, model: config.model, stream: true, store: false }),
     } satisfies RequestInit,
   };
+}
+
+/** Convert Groq chat chunks to the Responses events consumed by Atlas. */
+export function normalizeGroqStream(body: ReadableStream<Uint8Array>, model: string): ReadableStream<Uint8Array> {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let pending = "";
+  let responseId = "";
+  let responseModel = "";
+  let usage: UnknownRecord | null = null;
+  let finished = false;
+  let completed = false;
+  const emit = (controller: TransformStreamDefaultController<Uint8Array>, payload: unknown) =>
+    controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+  const frame = (raw: string, controller: TransformStreamDefaultController<Uint8Array>) => {
+    const data = raw.split(/\r?\n/).filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart()).join("\n").trim();
+    if (!data) return;
+    if (data === "[DONE]") {
+      if (!finished || !responseId || responseModel !== model || !usage) throw new Error("Incomplete Groq stream");
+      const input = usage.prompt_tokens, output = usage.completion_tokens;
+      const details = asRecord(usage.completion_tokens_details);
+      const inputDetails = asRecord(usage.prompt_tokens_details);
+      if (![input, output].every((n) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) throw new Error("Invalid Groq usage");
+      const reasoning = details?.reasoning_tokens;
+      const cached = inputDetails?.cached_tokens;
+      if ((cached !== undefined && (typeof cached !== "number" || !Number.isSafeInteger(cached) || cached < 0)) ||
+        (reasoning !== undefined && (typeof reasoning !== "number" || !Number.isSafeInteger(reasoning) || reasoning < 0))) throw new Error("Invalid Groq usage details");
+      emit(controller, { type: "response.completed", response: { id: responseId, model: responseModel,
+        usage: { input_tokens: input, output_tokens: output, total_tokens: usage.total_tokens,
+          input_tokens_details: { cached_tokens: cached ?? null }, output_tokens_details: { reasoning_tokens: reasoning ?? null } } } });
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      completed = true;
+      return;
+    }
+    let parsed: unknown;
+    try { parsed = JSON.parse(data); } catch { throw new Error("Malformed Groq stream"); }
+    const event = asRecord(parsed);
+    if (!event || event.error) throw new Error("Groq stream failed");
+    if (typeof event.id === "string") responseId = event.id;
+    if (typeof event.model === "string") responseModel = event.model;
+    usage = asRecord(event.usage) ?? asRecord(asRecord(event.x_groq)?.usage) ?? usage;
+    if (Array.isArray(event.choices)) for (const choice of event.choices) {
+      const item = asRecord(choice);
+      const delta = asRecord(item?.delta);
+      if (typeof delta?.content === "string" && delta.content) emit(controller, { type: "response.output_text.delta", delta: delta.content });
+      if (item?.finish_reason === "stop") finished = true;
+      else if (item?.finish_reason != null) throw new Error("Groq completion was incomplete");
+    }
+  };
+  const drain = (controller: TransformStreamDefaultController<Uint8Array>) => {
+    while (true) {
+      const match = pending.match(/\r?\n\r?\n/);
+      if (!match || match.index === undefined) break;
+      const current = pending.slice(0, match.index);
+      pending = pending.slice(match.index + match[0].length);
+      if (completed) throw new Error("Unexpected Groq stream data");
+      frame(current, controller);
+    }
+    if (pending.length > 1_000_000) throw new Error("Oversized Groq stream frame");
+  };
+  return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) { pending += decoder.decode(chunk, { stream: true }); drain(controller); },
+    flush(controller) { pending += decoder.decode(); drain(controller); if (pending.trim() || !completed) throw new Error("Interrupted Groq stream"); },
+  }));
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -461,8 +555,10 @@ export async function streamAtlasCompletion(
       return response;
     }
 
+    const timedBody = withProviderStreamTimeout(response.body, abortController, timeoutId);
     return new Response(
-      withProviderStreamTimeout(response.body, abortController, timeoutId),
+      config.provider === "groq" && response.ok && response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")
+        ? normalizeGroqStream(timedBody, config.model) : timedBody,
       {
         status: response.status,
         statusText: response.statusText,

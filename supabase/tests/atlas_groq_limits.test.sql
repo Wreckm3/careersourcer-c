@@ -1,0 +1,31 @@
+BEGIN;
+SELECT plan(13);
+INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+VALUES ('ce000000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','groq-limit-fixture@example.test','',now(),'{}','{}',now(),now());
+INSERT INTO public.founder_atlas_entitlements(user_id) VALUES ('ce000000-0000-4000-8000-000000000001');
+UPDATE public.atlas_financial_controls SET emergency_shutdown=false, individual_daily_budget_micro_kes=1000000000, global_daily_budget_micro_kes=2500000000 WHERE id=1;
+SELECT public.atlas_grant_allowance('ce000000-0000-4000-8000-000000000001','builder','groq-limit-fixture',now()+interval '30 days','subscription');
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','disabled',1,100,200,'free')->>'reason','groq_disabled','Groq gate defaults disabled');
+UPDATE public.atlas_groq_limit_config SET enabled=true WHERE id=1;
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','unpriced',1,100,200,'free')->>'reason','pricing_unavailable','no verified pricing fails closed');
+INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
+VALUES ('openai/gpt-oss-120b',1000000,0,1000000,1024,now()+interval '1 day','synthetic test fixture only');
+UPDATE public.atlas_financial_controls SET emergency_shutdown=true WHERE id=1;
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','shutdown',1,100,200,'free')->>'reason','generation_unavailable','emergency shutdown blocks reserve');
+UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
+UPDATE public.atlas_groq_limit_config SET requests_per_minute=1 WHERE id=1;
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','first',1,100,200,'free')->>'reserved','true','eligible request reserves credit and provider quota');
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','first',1,100,200,'free')->>'duplicate','true','duplicate request cannot dispatch again');
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','second',1,100,200,'free')->>'reason','rate_limited','minute request cap enforced');
+SELECT is((SELECT count(*) FROM public.atlas_groq_rate_reservations),1::bigint,'denials and duplicates do not reserve quota');
+UPDATE public.atlas_groq_limit_config SET requests_per_minute=30,tokens_per_minute=400 WHERE id=1;
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','tokens',1,100,200,'free')->>'reason','rate_limited','input and maximum output count against token cap');
+UPDATE public.atlas_groq_rate_reservations SET created_at=clock_timestamp()-interval '2 minutes';
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','after-window',1,100,200,'free')->>'reserved','true','minute quota recovers after window');
+SELECT public.atlas_groq_cooldown(30);
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','cooldown',1,10,10,'free')->>'reason','provider_cooldown','provider cooldown blocks dispatch');
+SELECT ok((SELECT cooldown_until > clock_timestamp() FROM public.atlas_groq_limit_config WHERE id=1),'cooldown persists globally');
+SELECT ok(NOT has_function_privilege('authenticated','public.atlas_reserve_groq_request(uuid,text,integer,integer,integer,public.subscription_tier)','EXECUTE') AND NOT has_function_privilege('anon','public.atlas_groq_cooldown(integer)','EXECUTE'),'quota RPCs are server only');
+SELECT ok(NOT has_table_privilege('authenticated','public.atlas_groq_rate_reservations','SELECT') AND NOT has_table_privilege('service_role','public.atlas_groq_limit_config','UPDATE'),'quota state is not client writable');
+SELECT * FROM finish();
+ROLLBACK;

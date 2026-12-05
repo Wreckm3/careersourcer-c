@@ -179,3 +179,40 @@ test("concurrent beta allowance provisioning creates one bounded grant", { timeo
     await admin.close();
   }
 });
+
+test("concurrent Groq reservations serialize the shared quota and reject duplicate IDs", { timeout: 120000 }, async () => {
+  const admin = new Session();
+  const first = new Session();
+  const second = new Session();
+  const userId = randomUUID();
+  const requestId = randomUUID();
+  const reserve = (id: string) => `SELECT public.atlas_reserve_groq_request(${quote(userId)},${quote(id)},1,100,200,'free');`;
+  try {
+    await admin.query(`INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+      VALUES (${quote(userId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${userId}@example.test`)},'',now(),'{}','{}',now(),now());
+      INSERT INTO public.founder_atlas_entitlements(user_id) VALUES (${quote(userId)});
+      SELECT public.atlas_grant_allowance(${quote(userId)},'builder',${quote(requestId)},now()+interval '30 days','subscription');
+      INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
+      VALUES ('openai/gpt-oss-120b',1000000,0,1000000,1024,now()+interval '1 day','synthetic concurrency fixture');
+      UPDATE public.atlas_groq_limit_config SET enabled=true, requests_per_minute=1 WHERE id=1;`);
+    await first.query("BEGIN;");
+    assert.equal(JSON.parse(await first.query(reserve(requestId))).reserved, true);
+    const pid = await second.query("BEGIN; SELECT pg_backend_pid();");
+    const concurrent = started(second.query(reserve(randomUUID())));
+    await waitBlocked(admin, pid);
+    await first.query("COMMIT;");
+    assert.equal(JSON.parse(await concurrent).reason, "rate_limited");
+    await second.query("COMMIT;");
+    const duplicate = JSON.parse(await admin.query(reserve(requestId)));
+    assert.equal(duplicate.duplicate, true);
+    assert.equal(duplicate.reserved, false);
+    assert.equal(await admin.query(`SELECT count(*) FROM public.atlas_groq_rate_reservations r JOIN public.atlas_usage_requests u ON u.id=r.request_uuid WHERE u.user_id=${quote(userId)};`), "1");
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+    await admin.query(`DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
+      DELETE FROM auth.users WHERE id=${quote(userId)};
+      DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b';
+      UPDATE public.atlas_groq_limit_config SET enabled=false, requests_per_minute=30, cooldown_until=NULL WHERE id=1;`);
+    await admin.close();
+  }
+});
