@@ -1,8 +1,15 @@
 export type AtlasProvider = "openai" | "lovable" | "groq";
 
+export const GROQ_GPT_OSS_120B_MODEL = "openai/gpt-oss-120b";
+export const GROQ_GPT_OSS_CONTEXT_WINDOW = 131_072;
 export const DEFAULT_ATLAS_PROVIDER_TIMEOUT_MS = 60_000;
 const MIN_ATLAS_PROVIDER_TIMEOUT_MS = 5_000;
 const MAX_ATLAS_PROVIDER_TIMEOUT_MS = 120_000;
+const MAX_ACCOUNTABLE_TOKENS = 2_000_000;
+const MAX_GROQ_RESPONSE_ID_LENGTH = 200;
+const MAX_GROQ_STRUCTURED_BODY_BYTES = 2_000_000;
+const GROQ_DEFAULT_COOLDOWN_SECONDS = 60;
+const GROQ_MAX_COOLDOWN_SECONDS = 86_400;
 
 export interface AtlasProviderConfig {
   provider: AtlasProvider;
@@ -34,21 +41,26 @@ export interface AtlasProviderFailure {
 export interface AtlasProviderUsage {
   inputTokens: number;
   outputTokens: number;
-  cachedTokens: number;
+  /** Null means that Groq did not provide a verifiable cache count. */
+  cachedTokens: number | null;
+  /** Reasoning is a subset of output tokens, never an additional charge. */
+  reasoningTokens: number | null;
+  responseId: string | null;
 }
 
-export function parseAtlasProviderUsage(payload: unknown): AtlasProviderUsage | null {
-  const record = asRecord(payload);
-  const response = asRecord(record?.response);
-  const usage = asRecord(response?.usage) ?? asRecord(record?.usage);
-  if (!usage) return null;
-  const inputTokens = typeof usage.input_tokens === "number" && Number.isSafeInteger(usage.input_tokens) ? usage.input_tokens : 0;
-  const outputTokens = typeof usage.output_tokens === "number" && Number.isSafeInteger(usage.output_tokens) ? usage.output_tokens : 0;
-  const details = asRecord(usage.input_tokens_details);
-  const cachedTokens = typeof details?.cached_tokens === "number" && Number.isSafeInteger(details.cached_tokens)
-    ? details.cached_tokens
-    : 0;
-  return { inputTokens, outputTokens, cachedTokens };
+export type AtlasGroqMessage = { role: "user" | "assistant"; content: string };
+export type AtlasGroqChatMessage = AtlasGroqMessage | { role: "system"; content: string };
+
+export interface AtlasGroqStructuredOutput {
+  name: string;
+  schema: Record<string, unknown>;
+}
+
+export interface AtlasGroqStructuredCompletion {
+  /** Only non-null after a normal `stop` choice with a string content body. */
+  outputText: string | null;
+  completed: boolean;
+  usage: AtlasProviderUsage | null;
 }
 
 const MAX_PROVIDER_FAILURE_BODY_CHARS = 16_384;
@@ -98,7 +110,7 @@ export function resolveAtlasProviderConfig(readEnv: AtlasEnvironmentReader): Atl
       ? configuredProvider
       : (() => { throw new AtlasProviderConfigurationError("Atlas provider selection is invalid."); })();
   const model = provider === "groq"
-    ? readServerEnv(readEnv, "ATLAS_MODEL", "GROQ_MODEL") ?? "openai/gpt-oss-120b"
+    ? readServerEnv(readEnv, "ATLAS_MODEL", "GROQ_MODEL") ?? GROQ_GPT_OSS_120B_MODEL
     : readServerEnv(readEnv, "ATLAS_MODEL", provider === "openai" ? "OPENAI_MODEL" : "LOVABLE_MODEL");
   const apiKey = provider === "groq" ? readServerEnv(readEnv, "GROQ_API_KEY") : readServerEnv(readEnv,
     "ATLAS_API_KEY",
@@ -106,7 +118,7 @@ export function resolveAtlasProviderConfig(readEnv: AtlasEnvironmentReader): Atl
     provider === "openai" ? "ATLAS_OPENAI_API_KEY" : "ATLAS_LOVABLE_API_KEY",
   );
 
-  if (!model || !apiKey || (provider === "groq" && model !== "openai/gpt-oss-120b")) {
+  if (!model || !apiKey || (provider === "groq" && model !== GROQ_GPT_OSS_120B_MODEL)) {
     throw new AtlasProviderConfigurationError();
   }
 
@@ -131,30 +143,140 @@ export function atlasProviderDiagnostics(config: AtlasProviderConfig) {
   };
 }
 
-export function buildAtlasProviderRequest(config: AtlasProviderConfig, body: Record<string, unknown>) {
-  if (config.provider === "groq") {
-    if (typeof body.instructions !== "string" || !Array.isArray(body.input) ||
-      !body.input.every((message) => {
-        const item = asRecord(message);
-        return (item?.role === "user" || item?.role === "assistant") && typeof item.content === "string";
-      }) || !Number.isSafeInteger(body.max_output_tokens) || (body.max_output_tokens as number) < 1) {
+function safeTokenCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_ACCOUNTABLE_TOKENS;
+}
+
+function validGroqResponseId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= MAX_GROQ_RESPONSE_ID_LENGTH;
+}
+
+function assertGroqConfig(config: AtlasProviderConfig) {
+  if (config.provider !== "groq" || config.model !== GROQ_GPT_OSS_120B_MODEL || !config.apiKey) {
+    throw new AtlasProviderConfigurationError("Invalid Atlas Groq configuration.");
+  }
+}
+
+function maxGroqOutput(body: Record<string, unknown>): number {
+  const value = body.max_output_tokens;
+  if (!Number.isSafeInteger(value) || value < 1 || value > 16_000) {
+    throw new AtlasProviderConfigurationError("Invalid Atlas Groq output limit.");
+  }
+  return value;
+}
+
+/**
+ * The exact system/user/assistant sequence submitted to Groq. Keeping this
+ * conversion centralized prevents token preflight and upstream dispatch from
+ * accidentally counting different message representations.
+ */
+export function buildAtlasGroqChatMessages(body: Record<string, unknown>): AtlasGroqChatMessage[] {
+  if (typeof body.instructions !== "string" || !body.instructions.trim() || !Array.isArray(body.input) ||
+    body.input.length < 1 || body.input.length > 12) {
+    throw new AtlasProviderConfigurationError("Invalid Atlas Groq request.");
+  }
+
+  const messages: AtlasGroqMessage[] = body.input.map((message) => {
+    const item = asRecord(message);
+    if (!item || (item.role !== "user" && item.role !== "assistant") || typeof item.content !== "string" || !item.content) {
       throw new AtlasProviderConfigurationError("Invalid Atlas Groq request.");
     }
-    const text = asRecord(body.text);
-    const format = asRecord(text?.format);
+    return { role: item.role, content: item.content };
+  });
+
+  if (messages[messages.length - 1]?.role !== "user") {
+    throw new AtlasProviderConfigurationError("Invalid Atlas Groq request.");
+  }
+  return [{ role: "system", content: body.instructions }, ...messages];
+}
+
+/**
+ * Versioned byte-safe bound for the GPT-OSS Harmony chat envelope. A GPT
+ * tokenizer can always fall back to byte-sized units, so the UTF-8 size of
+ * the exact serialized message array is a deliberately conservative content
+ * bound. The explicit base/per-message allowance covers the undisclosed
+ * Harmony role/control tokens that are not represented in the JSON request.
+ *
+ * This is an upper bound, not a token estimate: callers must reject it when
+ * it exceeds the operator-verified model ceiling.
+ */
+export const GROQ_HARMONY_INPUT_BOUND_VERSION = 1;
+const GROQ_HARMONY_BASE_OVERHEAD_TOKENS = 256;
+const GROQ_HARMONY_PER_MESSAGE_OVERHEAD_TOKENS = 128;
+
+export function conservativeGroqChatInputBound(request: {
+  instructions: string;
+  messages: readonly AtlasGroqMessage[];
+}): number | null {
+  try {
+    const messages = buildAtlasGroqChatMessages({
+      instructions: request.instructions,
+      input: [...request.messages],
+    });
+    const bytes = new TextEncoder().encode(JSON.stringify({ messages })).byteLength;
+    const bound = bytes + GROQ_HARMONY_BASE_OVERHEAD_TOKENS +
+      messages.length * GROQ_HARMONY_PER_MESSAGE_OVERHEAD_TOKENS;
+    return Number.isSafeInteger(bound) && bound > 0 && bound <= MAX_ACCOUNTABLE_TOKENS ? bound : null;
+  } catch {
+    return null;
+  }
+}
+
+function groqReasoningEffort(body: Record<string, unknown>): "low" | "medium" | "high" {
+  const reasoning = asRecord(body.reasoning);
+  const effort = reasoning?.effort;
+  // GPT-OSS accepts low, medium, and high. Atlas's low-latency `none` mode
+  // maps to the model's smallest supported effort rather than sending an
+  // unsupported value that could cause retries.
+  if (effort === undefined || effort === "none" || effort === "low") return "low";
+  if (effort === "medium" || effort === "high") return effort;
+  throw new AtlasProviderConfigurationError("Invalid Atlas Groq reasoning effort.");
+}
+
+function groqJsonObjectRequested(body: Record<string, unknown>) {
+  const text = asRecord(body.text);
+  const format = asRecord(text?.format);
+  if (format === null) return false;
+  if (format?.type === undefined || format?.type === "text") return false;
+  if (format?.type === "json_object") return true;
+  // Strict JSON Schema must use the dedicated non-streaming helper below.
+  throw new AtlasProviderConfigurationError("Atlas Groq structured output requires strict non-streaming mode.");
+}
+
+function groqHeaders(apiKey: string, accept: string): HeadersInit {
+  return {
+    "Content-Type": "application/json",
+    Accept: accept,
+    Authorization: `Bearer ${apiKey}`,
+  };
+}
+
+function validStructuredOutput(value: AtlasGroqStructuredOutput): boolean {
+  return !!value && typeof value.name === "string" && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(value.name) &&
+    !!value.schema && typeof value.schema === "object" && !Array.isArray(value.schema);
+}
+
+export function buildAtlasProviderRequest(config: AtlasProviderConfig, body: Record<string, unknown>) {
+  if (config.provider === "groq") {
+    assertGroqConfig(config);
+    const messages = buildAtlasGroqChatMessages(body);
     return {
       url: "https://api.groq.com/openai/v1/chat/completions",
       init: {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: `Bearer ${config.apiKey}` },
+        headers: groqHeaders(config.apiKey, "text/event-stream"),
         body: JSON.stringify({
           model: config.model,
-          messages: [{ role: "system", content: body.instructions }, ...body.input],
-          max_completion_tokens: body.max_output_tokens,
+          messages,
+          max_completion_tokens: maxGroqOutput(body),
           stream: true,
           stream_options: { include_usage: true },
           include_reasoning: false,
-          ...(format?.type === "json_object" ? { response_format: { type: "json_object" } } : {}),
+          // Atlas never grants the model tools. Set this explicitly because
+          // GPT-OSS supports tools by default.
+          tool_choice: "none",
+          reasoning_effort: groqReasoningEffort(body),
+          ...(groqJsonObjectRequested(body) ? { response_format: { type: "json_object" } } : {}),
         }),
       } satisfies RequestInit,
     };

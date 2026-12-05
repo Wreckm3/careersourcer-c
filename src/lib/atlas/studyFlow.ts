@@ -162,7 +162,9 @@ async function postAtlasStudyFlow(body: Record<string, unknown>) {
       Authorization: `Bearer ${token}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
     },
-    body: JSON.stringify(body),
+    // The server uses this idempotency key for the financial reservation. A
+    // caller that implements a transport retry can retain and reuse it.
+    body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {

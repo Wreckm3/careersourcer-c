@@ -114,5 +114,38 @@ export const AtlasStudyFlowAssessmentResponse = z.object({
   }).strict(),
 }).strict();
 
+export type AtlasStudyFlowStructuredOutput = {
+  name: "atlas_studyflow_response" | "atlas_studyflow_assessment";
+  /**
+   * Groq strict structured output requires a closed JSON Schema. Zod emits
+   * that shape for our strict objects; semantic checks such as unique IDs and
+   * acyclic prerequisites deliberately remain server-side in safeParse.
+   */
+  schema: Record<string, unknown>;
+};
+
+function strictJsonSchema(schema: z.ZodType): Record<string, unknown> {
+  const generated = z.toJSONSchema(schema) as Record<string, unknown>;
+  // Groq accepts the schema object itself. The draft marker is useful for
+  // local tools but is not part of its constrained-schema contract.
+  const { $schema: _draft, ...jsonSchema } = generated;
+  return jsonSchema;
+}
+
+export function atlasStudyFlowStructuredOutput(
+  operation: "generate" | "revise" | "assess",
+): AtlasStudyFlowStructuredOutput {
+  if (operation === "assess") {
+    return {
+      name: "atlas_studyflow_assessment",
+      schema: strictJsonSchema(AtlasStudyFlowAssessmentResponse),
+    };
+  }
+  return {
+    name: "atlas_studyflow_response",
+    schema: strictJsonSchema(AtlasStudyFlowResponse),
+  };
+}
+
 export type AtlasStudyFlowRoadmapData = z.infer<typeof AtlasStudyFlowRoadmap>;
 export type AtlasStudyFlowAssessmentData = z.infer<typeof AtlasStudyFlowAssessmentResponse>;
