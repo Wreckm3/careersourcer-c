@@ -386,7 +386,9 @@ Deno.test({
         SET request_uuid=NULL, lease=NULL, acquired_at=NULL WHERE id=1;`);
 
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
-        SET created_at=clock_timestamp()-interval '2 minutes';`);
+        SET created_at=clock_timestamp()-interval '2 minutes';
+        UPDATE public.atlas_request_windows SET window_started_at=clock_timestamp()-interval '2 minutes'
+        WHERE user_id=${quote(ids.beta)};`);
       providerMode = "rate_limit";
       diagnoseReservation = true;
       const limited = await request(betaToken, crypto.randomUUID());
@@ -401,7 +403,7 @@ Deno.test({
       const cooledRetryAfter = Number(cooled.headers.get("retry-after"));
       if (cooled.status !== 429 || !Number.isSafeInteger(cooledRetryAfter) ||
         cooledRetryAfter < 1 || cooledRetryAfter > 11 || providerCalls !== callsAfterLimit) {
-        throw new Error("The shared provider cooldown did not prevent the next dispatch");
+        throw new Error(`The shared provider cooldown did not prevent the next dispatch: status=${cooled.status}, retry-after=${cooledRetryAfter}, calls=${providerCalls - callsAfterLimit}`);
       }
 
       // Start a new synthetic limiter window so this independent check reaches
