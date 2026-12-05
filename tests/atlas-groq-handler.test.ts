@@ -376,7 +376,27 @@ Deno.test({
           SET window_started_at=clock_timestamp()-interval '2 minutes'
           WHERE user_id=${quote(ids.beta)};`);
       const curriculumRequestId = crypto.randomUUID();
-      const curriculum = await request(betaToken, curriculumRequestId, { feature: "learning_continuity" });
+      const curriculum = await request(betaToken, curriculumRequestId, {
+        feature: "mentorship",
+        lessonContext: {
+          skillLevel: "beginner",
+          categoryId: "synthetic-category",
+          branchId: "synthetic-path",
+          lessonId: "synthetic-lesson",
+          mission: "Explain a synthetic learning topic.",
+          missionCompleted: false,
+          toolsLearned: [],
+          projectCompleted: null,
+          progress: {
+            lessonIndex: 0,
+            totalLessons: 1,
+            completedInBranch: 0,
+            percentBranch: 0,
+            streakCurrent: 0,
+          },
+          nextMission: null,
+        },
+      });
       if (!curriculum.ok) throw new Error(`Curriculum guidance failed: ${curriculum.status} ${await curriculum.text()}`);
       await curriculum.text();
       const curriculumUsage = await readUsageRequest(ids.beta, curriculumRequestId);
