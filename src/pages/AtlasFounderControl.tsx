@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { Button } from "@/components/ui/button";
+import { AtlasBetaAccessManager } from "@/components/atlas/AtlasBetaAccessManager";
 import { formatMicroKes, parseFounderSnapshot, type FounderSnapshot } from "@/lib/atlas/founderControls";
 
 export default function AtlasFounderControl() {
@@ -69,6 +70,7 @@ function FounderConsole() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!loading && snapshot && (
         <>
+          <AtlasBetaAccessManager />
           <section className="space-y-2 rounded-xl border border-border p-4">
             <h2 className="font-semibold">Generation reservation status</h2>
             <p className="text-sm font-medium">{snapshot.emergency_shutdown ? "Paused by financial controls" : "Emergency pause is not set"}</p>

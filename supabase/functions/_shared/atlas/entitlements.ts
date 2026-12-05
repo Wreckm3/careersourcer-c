@@ -43,6 +43,10 @@ const FEATURE_MINIMUM_TIER: Record<AtlasFeature, AtlasTier> = {
   atlas_studio: "elite",
 };
 
+export function getAtlasFeatureMinimumTier(feature: AtlasFeature): AtlasTier {
+  return FEATURE_MINIMUM_TIER[feature];
+}
+
 // Only these capabilities have a real server implementation today.
 const IMPLEMENTED_FEATURES = new Set<AtlasFeature>(["mentorship", "memory"]);
 
@@ -89,12 +93,18 @@ export function isAtlasFounderEntitlement(value: unknown): boolean {
   return value === true;
 }
 
+/** Beta access is independent from the Founder entitlement and app roles. */
+export function isAtlasBetaEntitlement(value: unknown): boolean {
+  return value === true;
+}
+
 export function resolveAtlasEntitlements(
   record: AtlasSubscriptionRecord | null | undefined,
   now = new Date(),
   founderGrant: unknown = false,
+  betaGrant: unknown = false,
 ): AtlasEntitlements {
-  const tier = isAtlasFounderEntitlement(founderGrant)
+  const tier = isAtlasFounderEntitlement(founderGrant) || isAtlasBetaEntitlement(betaGrant)
     ? "elite"
     : resolveEffectiveAtlasTier(record, now);
   const entitledFeatures = (Object.keys(FEATURE_MINIMUM_TIER) as AtlasFeature[])

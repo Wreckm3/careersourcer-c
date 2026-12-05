@@ -134,3 +134,48 @@ test("concurrent Founder allowance requests create one configured grant", { time
     await admin.close();
   }
 });
+
+test("concurrent beta allowance provisioning creates one bounded grant", { timeout: 120000 }, async () => {
+  const admin = new Session();
+  const first = new Session();
+  const second = new Session();
+  const operatorId = randomUUID();
+  const userId = randomUUID();
+
+  try {
+    await admin.query(`INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+      VALUES
+        (${quote(operatorId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${operatorId}@example.test`)},'',now(),'{}','{}',now(),now()),
+        (${quote(userId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${userId}@example.test`)},'',now(),'{}','{}',now(),now());
+      INSERT INTO public.founder_atlas_entitlements(user_id) VALUES (${quote(operatorId)});
+      INSERT INTO public.atlas_founder_operators(user_id) VALUES (${quote(operatorId)});
+      BEGIN;
+      SET LOCAL ROLE authenticated;
+      SELECT set_config('request.jwt.claim.sub',${quote(operatorId)},true);
+      SELECT public.atlas_beta_access_grant(${quote(userId)}::uuid,80);
+      COMMIT;`);
+
+    await begin(first, userId);
+    await first.query("SELECT public.ensure_atlas_allowance();");
+
+    const secondPid = await begin(second, userId);
+    const concurrentRequest = started(second.query("SELECT public.ensure_atlas_allowance();"));
+    await waitBlocked(admin, secondPid);
+
+    await first.query("COMMIT;");
+    await concurrentRequest;
+    await second.query("COMMIT;");
+
+    const availableCredits = await admin.query(`SELECT flexible_balance+reserve_balance+promotional_balance+purchased_balance
+      FROM public.atlas_credit_wallets WHERE user_id=${quote(userId)};`);
+    const grants = await admin.query(`SELECT count(*) FROM public.atlas_allowance_grants
+      WHERE user_id=${quote(userId)} AND tier='elite' AND grant_type='subscription';`);
+    assert.equal(availableCredits, "80");
+    assert.equal(grants, "1");
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+    await admin.query(`DELETE FROM public.atlas_beta_access WHERE user_id=${quote(userId)};`);
+    await admin.query(`DELETE FROM auth.users WHERE id IN (${quote(operatorId)},${quote(userId)});`);
+    await admin.close();
+  }
+});

@@ -246,6 +246,83 @@ type LocalFunctions = {
     Args: Record<PropertyKey, never>;
     Returns: boolean;
   };
+  has_beta_atlas_entitlement: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
+  get_my_atlas_beta_entitlement: {
+    Args: Record<PropertyKey, never>;
+    Returns: Json;
+  };
+  atlas_beta_access_search: {
+    Args: { _email_prefix: string };
+    Returns: {
+      user_id: string;
+      email: string;
+      subscription_tier: string | null;
+      has_beta_access: boolean;
+      is_founder: boolean;
+      is_admin: boolean;
+    }[];
+  };
+  atlas_beta_access_list: {
+    Args: { _status?: string };
+    Returns: {
+      user_id: string;
+      email: string;
+      access_status: string;
+      granted_at: string;
+      expires_at: string;
+      revoked_at: string | null;
+      credit_allowance: number;
+      subscription_tier: string | null;
+      settled_credits: number;
+      settled_cost_micro_kes: string;
+      request_count: number;
+      last_used_at: string | null;
+    }[];
+  };
+  atlas_beta_access_grant: {
+    Args: { _user_id: string; _credit_allowance?: number | null };
+    Returns: Json;
+  };
+  atlas_beta_access_extend: {
+    Args: { _user_id: string; _additional_days: number };
+    Returns: Json;
+  };
+  atlas_beta_access_set_allowance: {
+    Args: { _user_id: string; _credit_allowance: number };
+    Returns: Json;
+  };
+  atlas_beta_access_revoke: {
+    Args: { _user_id: string; _reason: string };
+    Returns: boolean;
+  };
+  atlas_beta_access_audit: {
+    Args: { _user_id: string };
+    Returns: {
+      action: string;
+      actor_email: string | null;
+      created_at: string;
+      previous_expires_at: string | null;
+      expires_at: string | null;
+      previous_credit_allowance: number | null;
+      credit_allowance: number | null;
+      reason: string | null;
+    }[];
+  };
+  atlas_beta_pilot_status: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
+  atlas_beta_pilot_set_closed: {
+    Args: { _closed: boolean };
+    Returns: boolean;
+  };
+  atlas_can_generate: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
   atlas_studyflow_mastery_snapshot: {
     Args: { _branch_id: string; _revision: number };
     Returns: Json;

@@ -24,6 +24,8 @@ interface AtlasSidebarProps {
   tier: string;
   tierLoading: boolean;
   isFounder: boolean;
+  isBetaTester: boolean;
+  betaExpiresAt: string | null;
   recentMessages: AtlasConversationMessage[];
   currentMessages: AtlasConversationMessage[];
   activePanel: AtlasWorkspacePanel;
@@ -47,6 +49,8 @@ export function AtlasSidebar({
   tier,
   tierLoading,
   isFounder,
+  isBetaTester,
+  betaExpiresAt,
   recentMessages,
   currentMessages,
   activePanel,
@@ -219,6 +223,19 @@ export function AtlasSidebar({
               <div className="mt-1 flex items-center justify-between">
                 <span className="rounded-full border border-atlas-accent/40 px-1.5 py-0.5 font-medium text-atlas-accent">Founder</span>
                 <span className="text-atlas-foreground">Complimentary billing</span>
+              </div>
+            )}
+            {isBetaTester && !isFounder && !tierLoading && (
+              <div className="mt-1 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="rounded-full border border-atlas-accent/40 px-1.5 py-0.5 font-medium text-atlas-accent">Beta Tester</span>
+                  <span className="text-atlas-foreground">No KSh 499 payment</span>
+                </div>
+                {betaExpiresAt && (
+                  <p className="text-right text-atlas-muted">
+                    Access until {new Date(betaExpiresAt).toLocaleDateString()}
+                  </p>
+                )}
               </div>
             )}
           </div>
