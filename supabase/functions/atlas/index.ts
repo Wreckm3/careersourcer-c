@@ -1,7 +1,7 @@
 // Server-owned Atlas mentor: credentials and durable learner facts stay off the browser.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
-import { z } from "npm:zod@4";
+import { z } from "zod";
 import {
   AtlasProviderConfigurationError,
   AtlasProviderTimeoutError,

@@ -6,6 +6,7 @@ on:
       - database-test
       - "test/**"
       - fix/atlas-founder-entitlement-ui
+      - fix/atlas-deno-deployment-deps
       - feat/atlas-beta-access
       - feat/age-eligibility
       - cleanup/remove-atlas-radar
@@ -32,6 +33,7 @@ jobs:
         github.event_name != 'workflow_dispatch' ||
         github.ref_name == 'database-test' ||
         github.ref_name == 'fix/atlas-founder-entitlement-ui' ||
+        github.ref_name == 'fix/atlas-deno-deployment-deps' ||
         github.ref_name == 'feat/atlas-beta-access' ||
         github.ref_name == 'feat/age-eligibility' ||
         github.ref_name == 'cleanup/remove-atlas-radar' ||
@@ -163,7 +165,7 @@ jobs:
           fi
 
       - name: Run Atlas request-handler integration test
-        run: deno test --allow-env --allow-net --allow-run=psql tests/atlas-groq-handler.test.ts
+        run: deno test --frozen --config supabase/functions/atlas/deno.json --allow-env --allow-net --allow-run=psql tests/atlas-groq-handler.test.ts
 
       - name: Run collaboration local-concurrency integration test
         id: collaboration
@@ -195,8 +197,8 @@ jobs:
       - name: Run Groq adapter tests
         run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts tests/atlas-groq-tokenizer.test.ts tests/atlas-groq-dispatch.test.ts tests/atlas-studyflow-strict-schema.test.ts
 
-      - name: Type-check Atlas Edge Function dependencies
-        run: deno check supabase/functions/atlas/index.ts
+      - name: Check Atlas Edge Function deployment dependencies
+        run: deno check --frozen --config supabase/functions/atlas/deno.json supabase/functions/atlas/index.ts
 
       - name: Run age eligibility tests
         run: npx tsx --test tests/age-eligibility-ui.test.ts tests/atlas-age-eligibility.test.ts
