@@ -240,7 +240,7 @@ Deno.test({
           provider_terms_reviewed_at=now(),provider_terms_evidence_ref='synthetic-handler-terms',
           retention_reviewed_at=now(),retention_evidence_ref='synthetic-handler-retention',
           verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='synthetic-handler-adult',
-          cooldown_until=NULL WHERE id=1;
+          cooldown_until=NULL,account_requests_per_minute=30 WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
         UPDATE public.atlas_financial_controls SET emergency_shutdown=false WHERE id=1;
       `);
