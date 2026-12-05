@@ -21,7 +21,11 @@ VALUES
 INSERT INTO public.subscriptions(user_id,tier,status,provider,current_period_start,current_period_end,billing_interval,billing_interval_count)
 VALUES (current_setting('test.beta_pilot_paid_id')::uuid,'builder','active','stripe',
   (date_trunc('month',now() AT TIME ZONE 'UTC')-interval '1 month') AT TIME ZONE 'UTC',
-  (date_trunc('month',now() AT TIME ZONE 'UTC')+interval '2 months') AT TIME ZONE 'UTC','month',3);
+  (date_trunc('month',now() AT TIME ZONE 'UTC')+interval '2 months') AT TIME ZONE 'UTC','month',3)
+ON CONFLICT (user_id) DO UPDATE SET
+  tier=EXCLUDED.tier,status=EXCLUDED.status,provider=EXCLUDED.provider,
+  current_period_start=EXCLUDED.current_period_start,current_period_end=EXCLUDED.current_period_end,
+  billing_interval=EXCLUDED.billing_interval,billing_interval_count=EXCLUDED.billing_interval_count;
 INSERT INTO public.founder_atlas_entitlements(user_id)
 VALUES (current_setting('test.beta_pilot_operator_id')::uuid),
        (current_setting('test.beta_pilot_founder_id')::uuid);
