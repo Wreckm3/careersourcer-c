@@ -6,16 +6,14 @@ INSERT INTO public.founder_atlas_entitlements(user_id) VALUES ('ce000000-0000-40
 UPDATE public.atlas_financial_controls SET emergency_shutdown=false, individual_daily_budget_micro_kes=1000000000, global_daily_budget_micro_kes=2500000000 WHERE id=1;
 SELECT public.atlas_grant_allowance('ce000000-0000-4000-8000-000000000001','builder','groq-limit-fixture',now()+interval '30 days','subscription');
 SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','disabled',1,100,200,'free')->>'reason','groq_disabled','Groq gate defaults disabled');
-UPDATE public.atlas_groq_limit_config SET enabled=true WHERE id=1;
-SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','unpriced',1,100,200,'free')->>'reason','pricing_unavailable','no verified pricing fails closed');
-INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
-VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic test fixture only');
-UPDATE public.atlas_groq_limit_config
-SET compliance_enabled=true,
+UPDATE public.atlas_groq_limit_config SET enabled=true,compliance_enabled=true,
   provider_terms_reviewed_at=now(),provider_terms_evidence_ref='terms-test-001',
   retention_reviewed_at=now(),retention_evidence_ref='retention-test-001',
   verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='adult-test-001'
 WHERE id=1;
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','unpriced',1,100,200,'free')->>'reason','pricing_unavailable','no verified pricing fails closed');
+INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
+VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic test fixture only');
 INSERT INTO eligibility_private.age_declarations(user_id,status)
 VALUES ('ce000000-0000-4000-8000-000000000001','adult');
 INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref)
