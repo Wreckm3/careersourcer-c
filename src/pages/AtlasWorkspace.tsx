@@ -42,7 +42,6 @@ import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { AtlasLearningCard } from "@/components/atlas/AtlasLearningCard";
 import { detectLearningIntent, roadmapRequest } from "@/lib/atlas/nativeLearning";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
-import { AtlasRadarDiscover } from "@/components/atlas/AtlasRadarDiscover";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
 import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
 import { AtlasCurriculumMastery } from "@/components/atlas/AtlasCurriculumMastery";
@@ -316,41 +315,25 @@ export default function AtlasWorkspace() {
     sidebarPanelRef.current?.toggleAttribute("inert", focusMode);
   }, [focusMode]);
 
-  const radarEnabled = import.meta.env.VITE_ATLAS_RADAR_ENABLED === "true";
-  const radarOpen = radarEnabled && activePanel === "radar";
-  const dedicatedWorkspaceOpen = radarOpen;
-
-  const returnToChat = useCallback(() => {
-    setActivePanel((panel) => panel === "radar" ? "learning" : panel);
-    setMobileDrawer(null);
-  }, []);
-
   const preparePrompt = useCallback((prompt: string) => {
-    returnToChat();
     setDraft(prompt);
     setError(null);
     setMobileDrawer(null);
     setComposerFocusKey((key) => key + 1);
-  }, [returnToChat]);
+  }, []);
 
   const openContextPanel = useCallback((panel: AtlasWorkspacePanel) => {
-    if (panel === "radar" && !radarEnabled) return;
     setActivePanel(panel);
     setFocusMode(false);
-    if (panel === "radar") {
-      setMobileDrawer(null);
-      return;
-    }
     setContextOpen(true);
     if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
       setMobileDrawer("context");
     } else {
       setMobileDrawer(null);
     }
-  }, [radarEnabled]);
+  }, []);
 
   const handleNewConversation = useCallback(() => {
-    returnToChat();
     if (streaming) return;
     if (messages.length > 0) {
       setArchivedMessages((previous) => [...previous, ...messages].slice(-32));
@@ -361,7 +344,7 @@ export default function AtlasWorkspace() {
     setLastFailedPrompt(null);
     setMode("Adaptive");
     setMobileDrawer(null);
-  }, [messages, streaming, returnToChat]);
+  }, [messages, streaming]);
 
   const send = useCallback(async (input: string, retryPrompt?: string) => {
     const rawInput = retryPrompt ?? input;
@@ -448,7 +431,6 @@ export default function AtlasWorkspace() {
       recentMessages={historyMessages}
       currentMessages={messages}
       activePanel={activePanel}
-      radarEnabled={radarEnabled}
       onNewConversation={handleNewConversation}
       onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
       onOpenPanel={openContextPanel}
@@ -521,34 +503,10 @@ export default function AtlasWorkspace() {
           {user && !atlasTierLoading && isFounder && (branchData?.branch.id === "game-development" || branchData?.branch.id === "web-development" || branchData?.branch.id === "ai-automation") && import.meta.env.VITE_ATLAS_CURATED_RESEARCH_ENABLED === "true" && (
             <AtlasResearchPilot key={`${user.id}:${branchData.branch.id}`} userId={user.id} branchId={branchData.branch.id} onPrompt={preparePrompt} />
           )}
-          {!radarEnabled && user && !atlasTierLoading && atlasTier === "elite" && branchData?.branch.id && (
+          {user && !atlasTierLoading && atlasTier === "elite" && branchData?.branch.id && (
             <AtlasOpportunityPanel key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} />
           )}
         </div>
-      </div>
-    </section>
-  );
-
-  const radarWorkspace = (
-    <section aria-label="Atlas Radar workspace" className="atlas-scrollbar min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-      <div className="mx-auto w-full max-w-5xl px-4 pb-6 pt-0 sm:px-8">
-        <h2 className="sr-only">Atlas Radar</h2>
-        {atlasTierLoading || authLoading || subscriptionLoading ? (
-          <p role="status" className="text-sm text-atlas-muted">Checking Radar access…</p>
-        ) : atlasTier !== "elite" ? (
-          <section className="space-y-3 rounded-xl border border-atlas-border p-5">
-            <h2 className="text-base font-semibold text-atlas-foreground">Atlas Radar is a Pro feature</h2>
-            <p className="text-sm leading-6 text-atlas-muted">Upgrade to explore opportunities and practical experiments tailored to your learning path.</p>
-            <Button asChild><Link to="/pricing">View plans</Link></Button>
-          </section>
-        ) : !branchData?.branch.id ? (
-          <section className="space-y-3 rounded-xl border border-atlas-border p-5">
-            <p className="text-sm text-atlas-muted">Choose a learning path to discover relevant opportunities.</p>
-            <Button asChild variant="outline"><Link to="/paths">Explore learning paths</Link></Button>
-          </section>
-        ) : (
-          <AtlasRadarDiscover key={`${user.id}:${branchData.branch.id}`} branchId={branchData.branch.id} onPrompt={preparePrompt} />
-        )}
       </div>
     </section>
   );
@@ -564,10 +522,7 @@ export default function AtlasWorkspace() {
       xp={phases.xp.total}
       level={phases.level.level}
       streak={progress.streakCurrent}
-      onSelectPanel={(panel) => {
-        if (panel === "radar") openContextPanel(panel);
-        else setActivePanel(panel);
-      }}
+      onSelectPanel={setActivePanel}
       onClose={() => {
         setContextOpen(false);
         setMobileDrawer(null);
@@ -609,13 +564,12 @@ export default function AtlasWorkspace() {
               </Button>
               <AtlasOrb state={orbState} size="compact" />
               <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-atlas-foreground">{radarOpen ? "Atlas Radar" : "Atlas 3.0"}</p>
-                <p className="hidden truncate text-xs text-atlas-muted sm:block">{radarOpen ? "Discover. Understand. Act." : "Learn. Build. Become."}</p>
+                <p className="truncate text-sm font-semibold text-atlas-foreground">Atlas 3.0</p>
+                <p className="hidden truncate text-xs text-atlas-muted sm:block">Learn. Build. Become.</p>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              {radarOpen && <Button type="button" variant="ghost" size="sm" onClick={returnToChat}>Atlas Chat</Button>}
               <Button
                 type="button"
                 variant="ghost"
@@ -631,26 +585,24 @@ export default function AtlasWorkspace() {
                 <Focus />
                 <span className="hidden sm:inline">{focusMode ? "Exit focus" : "Focus"}</span>
               </Button>
-              {!dedicatedWorkspaceOpen && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
-                  onClick={() => {
-                    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
-                      setMobileDrawer("context");
-                      return;
-                    }
-                    setContextOpen((open) => !open);
-                    setFocusMode(false);
-                  }}
-                  aria-label={contextOpen ? "Hide learning context" : "Show learning context"}
-                  aria-pressed={contextOpen}
-                >
-                  {contextOpen ? <PanelRightClose /> : <PanelRightOpen />}
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="atlas-context-trigger text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+                    setMobileDrawer("context");
+                    return;
+                  }
+                  setContextOpen((open) => !open);
+                  setFocusMode(false);
+                }}
+                aria-label={contextOpen ? "Hide learning context" : "Show learning context"}
+                aria-pressed={contextOpen}
+              >
+                {contextOpen ? <PanelRightClose /> : <PanelRightOpen />}
+              </Button>
             </div>
           </header>
 
@@ -670,8 +622,6 @@ export default function AtlasWorkspace() {
                     </Button>
                   </div>
                 </div>
-              ) : radarOpen ? (
-                radarWorkspace
               ) : (
                 <AtlasConversation
                   messages={messages}
@@ -706,7 +656,7 @@ export default function AtlasWorkspace() {
             </section>
 
             <AnimatePresence initial={false}>
-              {!dedicatedWorkspaceOpen && !focusMode && contextOpen && (
+              {!focusMode && contextOpen && (
                 <motion.div
                   key="atlas-context-panel"
                   className="atlas-side-panel-enter hidden min-h-0 shrink-0 overflow-hidden lg:flex"
