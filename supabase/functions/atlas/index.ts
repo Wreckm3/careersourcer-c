@@ -8,11 +8,16 @@ import {
   atlasProviderDiagnostics,
   getAtlasProviderConfig,
   getAtlasProviderFailure,
+  GROQ_GPT_OSS_120B_MODEL,
+  GROQ_DEFAULT_COOLDOWN_SECONDS,
   observeAtlasProviderSseStream,
   streamAtlasCompletion,
   type AtlasProviderConfig,
   type AtlasProviderFailure,
 } from "../_shared/atlas/provider.ts";
+import { trimGroqConversation } from "../_shared/atlas/groqPreflight.ts";
+import { verifiedGroqChatInputBound } from "../_shared/atlas/groqTokenizer.ts";
+import { dispatchGroqAtlasRequest } from "../_shared/atlas/groqDispatch.ts";
 import {
   authorizeAtlasFeature,
   getAtlasFeatureMinimumTier,
@@ -32,6 +37,7 @@ import {
   AtlasStudyFlowAssessmentResponse,
   AtlasStudyFlowResponse,
   AtlasStudyFlowRoadmap,
+  atlasStudyFlowStructuredOutput,
 } from "../_shared/atlas/studyflow.ts";
 import { extractAtlasStudyFlowText } from "../_shared/atlas/studyflowStream.ts";
 
@@ -49,6 +55,7 @@ const AtlasFeatureSchema = z.enum([
 ]);
 const Request = z.object({
   messages: z.array(Message).min(1).max(12),
+  requestId: z.string().uuid().optional(),
   lessonContext: Lesson.nullish(),
   feature: AtlasFeatureSchema.default("mentorship"),
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
@@ -87,7 +94,7 @@ const Request = z.object({
     context.addIssue({ code: "custom", path: ["messages"], message: "StudyFlow assessment requires a user request." });
   }
 });
-const json = (body: Record<string, unknown>, status: number) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+const json = (body: Record<string, unknown>, status: number, extraHeaders: Record<string, string> = {}) => new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, "Content-Type": "application/json", ...extraHeaders } });
 
 function compact(
   profile: { display_name: string | null } | null,
@@ -237,7 +244,7 @@ async function providerErrorMessage(
   return fallback;
 }
 
-Deno.serve(async (req) => {
+export async function handleAtlasRequest(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
@@ -317,9 +324,6 @@ Deno.serve(async (req) => {
     }
     if (rateLimit === "exhausted") return json({ error: "Atlas is taking a short breather. Try again in a minute." }, 429);
 
-    const periodKey = subscription?.current_period_end
-      ? `atlas:${auth.user.id}:${new Date(subscription.current_period_end).toISOString().slice(0, 10)}`
-      : `atlas:${auth.user.id}:trial`;
     const [walletResult] = await Promise.all([
       db.rpc("ensure_atlas_allowance"),
     ]);
@@ -344,18 +348,18 @@ Deno.serve(async (req) => {
       return json({ error: "Atlas does not have enough credits for this request.", essentialMode: wallet.essential_mode }, 402);
     }
     const provider = getAtlasProviderConfig();
-    // Run before provider preflight or dispatch. This remains fail-closed when
-    // a future Groq adapter is integrated, regardless of entitlements.
-    if ((provider.provider as string) === "groq") {
+    if (provider.provider === "groq") {
       const age = await db.rpc("get_age_eligibility");
       if (age.error || !mayUseAtlasProvider(provider.provider, age.data)) {
-        return json({ error: "An adult age declaration is required for this AI provider." }, 403);
+        return json({ error: "An adult age declaration and an independent provider review are required." }, 403);
       }
     }
-    if (provider.provider !== "openai" || provider.model !== ATLAS_BETA_MODEL) {
+    if ((provider.provider !== "openai" && provider.provider !== "groq") ||
+      (provider.provider === "openai" && provider.model !== ATLAS_BETA_MODEL) ||
+      (provider.provider === "groq" && provider.model !== GROQ_GPT_OSS_120B_MODEL)) {
       return json({ error: "Atlas provider metering is not configured." }, 503);
     }
-    const requestId = crypto.randomUUID();
+    const requestId = parsed.data.requestId ?? crypto.randomUUID();
     const serviceUrl = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const service = serviceUrl && serviceKey
@@ -364,44 +368,111 @@ Deno.serve(async (req) => {
     if (!service) {
       return json({ error: "Atlas credits are temporarily unavailable." }, 503);
     }
-    const reserve = await service.rpc("atlas_reserve_authorized_metered_request", {
-      _user_id: auth.user.id,
-      _request_id: requestId,
-      _model: provider.model,
-      _credits: route.worstCaseCredits,
-      _max_output: route.maxOutputTokens,
-      _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
-    });
-    if (reserve.error || !reserve.data?.reserved || reserve.data.duplicate || !reserve.data.request_uuid) {
+    let requestUuid: string | null = null;
+    let reservationReason: string | null = null;
+    let reservationError = false;
+    let reservationRetryAfter: number | null = null;
+    const reserveRequest = async (inputTokenBound?: number) => {
+      const reserve = provider.provider === "groq"
+        ? await service.rpc("atlas_reserve_groq_request", {
+          _user_id: auth.user.id,
+          _request_id: requestId,
+          _credits: route.worstCaseCredits,
+          _max_output: route.maxOutputTokens,
+          _input_token_bound: inputTokenBound,
+          _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
+        })
+        : await service.rpc("atlas_reserve_authorized_metered_request", {
+          _user_id: auth.user.id,
+          _request_id: requestId,
+          _model: provider.model,
+          _credits: route.worstCaseCredits,
+          _max_output: route.maxOutputTokens,
+          _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
+        });
+      const data = reserve.data as {
+        reserved?: boolean;
+        duplicate?: boolean;
+        reason?: string;
+        retry_after?: number;
+        request_uuid?: string;
+      } | null;
+      if (reserve.error || !data?.reserved || data.duplicate || !data.request_uuid) {
+        reservationError = !!reserve.error;
+        reservationReason = data?.reason ?? null;
+        reservationRetryAfter = data?.retry_after ?? null;
+        return false;
+      }
+      requestUuid = data.request_uuid;
+      return true;
+    };
+    const reservationFailure = () => {
+      const reason = reservationReason;
+      if (reservationError) console.error("Atlas request reservation failed");
+      const headers: Record<string, string> = {};
+      if (reason === "provider_cooldown") {
+        headers["Retry-After"] = String(
+          Number.isSafeInteger(reservationRetryAfter)
+            ? reservationRetryAfter
+            : GROQ_DEFAULT_COOLDOWN_SECONDS,
+        );
+      }
       return json({
-        error: reserve.data?.reason === "insufficient_credits"
+        error: reason === "insufficient_credits"
           ? "Atlas does not have enough credits for this request."
-          : reserve.data?.reason === "closed_pilot"
+          : reason === "closed_pilot"
             ? "Atlas is in closed-pilot mode. Contact the Founder team for access."
-            : "Atlas credits or verified provider pricing are temporarily unavailable.",
+            : reason === "provider_eligibility_required"
+              ? "This AI provider requires a current, independently verified adult eligibility review."
+              : reason === "provider_cooldown"
+                ? "Atlas is briefly rate limited by its provider. Please retry after the indicated delay."
+                : reason === "rate_limited"
+                  ? "Atlas has reached its provider request limit. Please try again later."
+                  : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
-      }, reserve.data?.reason === "insufficient_credits"
+      }, reason === "insufficient_credits"
         ? 402
-        : reserve.data?.reason === "entitlement_required" || reserve.data?.reason === "closed_pilot" ? 403 : 503);
-    }
+        : reason === "entitlement_required" || reason === "closed_pilot" || reason === "provider_eligibility_required"
+          ? 403
+          : reason === "provider_cooldown" || reason === "rate_limited"
+            ? 429
+            : 503, headers);
+    };
+    if (provider.provider !== "groq" && !(await reserveRequest())) return reservationFailure();
     let trustedLessonContext: unknown = null;
     let teamTaskContext: Record<string, unknown> | null = null;
     let dispatched = false;
     let providerUsage: MeteredUsage | null = null;
+    let providerResponseId: string | null = null;
     let settlement: Promise<void> | undefined;
+    let cooldownUpdate: Promise<void> | undefined;
+    let waitForProviderPersistence: (() => Promise<void>) | null = null;
     // The caller's success/failure is not evidence of provider cost. Only a
     // pre-dispatch failure releases the reservation without usage.
     const settleReservation = (status: "failed" | "uncertain" | "settled", reconciliation = "none") => {
       return settlement ??= (async () => {
+        if (!requestUuid) return;
         try {
-          const { error } = await service.rpc("atlas_settle_metered_request", {
-            _request_uuid: reserve.data.request_uuid,
-            _dispatched: dispatched,
-            _input: providerUsage?.inputTokens ?? null,
-            _cached: providerUsage?.cachedTokens ?? null,
-            _output: providerUsage?.outputTokens ?? null,
-            _response_id: providerUsage?.responseId ?? null,
-          });
+          await cooldownUpdate;
+          await waitForProviderPersistence?.();
+          const { error } = provider.provider === "groq"
+            ? await service.rpc("atlas_settle_groq_metered_request", {
+              _request_uuid: requestUuid,
+              _dispatched: dispatched,
+              _input: providerUsage?.inputTokens ?? null,
+              _cached: providerUsage?.cachedTokens ?? null,
+              _output: providerUsage?.outputTokens ?? null,
+              _reasoning: providerUsage?.reasoningTokens ?? null,
+              _response_id: providerUsage?.responseId ?? providerResponseId,
+            })
+            : await service.rpc("atlas_settle_metered_request", {
+              _request_uuid: requestUuid,
+              _dispatched: dispatched,
+              _input: providerUsage?.inputTokens ?? null,
+              _cached: providerUsage?.cachedTokens ?? null,
+              _output: providerUsage?.outputTokens ?? null,
+              _response_id: providerUsage?.responseId ?? null,
+            });
           if (error) console.error("Atlas settlement remains reserved", status, reconciliation);
         } catch {
           console.error("Atlas settlement remains reserved", status, reconciliation);
@@ -545,84 +616,181 @@ Deno.serve(async (req) => {
         : operation === "generate" || operation === "revise"
           ? studyFlowPrompt(studyContext, operation, activeStudyFlow)
           : buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle));
-    const input = teamTaskContext
+    const input: { role: "user" | "assistant"; content: string }[] = teamTaskContext
       ? [{ role: "user", content: "Recommend one practical learning exercise for my assigned team task." }]
       : operation === "assess"
         ? [{ role: "user", content: "Assess my saved evidence against the saved completion criteria." }]
         : operation
           ? [{ role: "user", content: parsed.data.studyFlowInstruction! }]
           : parsed.data.messages.map((m) => ({ role: m.role, content: m.content }));
+    const structuredOutput = provider.provider === "groq" && operation
+      ? atlasStudyFlowStructuredOutput(operation)
+      : null;
     const providerBody = {
       instructions,
       input,
       reasoning: route.level === "instant" ? { effort: "none" } : { effort: "low" },
       prompt_cache_options: { mode: "explicit" },
-      text: parsed.data.studyFlowOperation
-        ? { format: { type: "json_object" }, verbosity: "low" }
+      text: operation
+        ? { format: { type: provider.provider === "groq" ? "text" : "json_object" }, verbosity: "low" }
         : { verbosity: "medium" },
       max_output_tokens: route.maxOutputTokens,
       safety_identifier: auth.user.id,
       service_tier: "default",
     };
-    if (new TextEncoder().encode(JSON.stringify(providerBody)).length > 128000) {
+    if (new TextEncoder().encode(JSON.stringify({
+      ...providerBody,
+      structuredOutput,
+    })).length > 128000) {
       await settleReservation("failed", "context_too_large");
       return json({ error: "Atlas context is too large for this request." }, 413);
     }
-    // Bind the preflight to the actual reservation, not a client estimate or
-    // a rate row that could have been edited since reservation.
+    let providerFailureObserved = false;
+    let providerStream: ReadableStream<Uint8Array> | null = null;
+    let structuredProviderOutput: string | null = null;
+    const recordCooldown = async (seconds: number) => {
+      const { error } = await service.rpc("atlas_groq_cooldown", { _seconds: seconds });
+      if (error) console.error("Atlas provider cooldown could not be recorded");
+    };
+
+    if (provider.provider === "groq") {
+      const { data: rate, error: rateError } = await service
+        .from("atlas_verified_metering_rates")
+        .select("input_token_ceiling")
+        .eq("model", provider.model)
+        .gt("verified_until", new Date().toISOString())
+        .single();
+      const rateCeiling = rate?.input_token_ceiling;
+      if (rateError || typeof rateCeiling !== "number" || !Number.isSafeInteger(rateCeiling) ||
+        rateCeiling < 1024 || rateCeiling > 131072) {
+        return json({ error: "Atlas verified input limit is unavailable." }, 503);
+      }
+      const preflight = await trimGroqConversation(instructions, input, rateCeiling, ({ instructions, messages }) =>
+        verifiedGroqChatInputBound({ instructions, messages, structuredOutput: structuredOutput ?? undefined })
+      );
+      if (preflight.status !== "allowed") {
+        return json({ error: preflight.status === "too_large"
+          ? "Atlas context exceeds the verified input budget. Start a shorter conversation."
+          : "Atlas could not verify the input cost. Please try again later." }, preflight.status === "too_large" ? 413 : 503);
+      }
+      providerBody.input = preflight.messages;
+      if (!(await reserveRequest(preflight.inputTokenBound))) return reservationFailure();
+    } else if (!(await reserveRequest())) {
+      return reservationFailure();
+    }
+
+    if (!requestUuid) return json({ error: "Atlas credits are temporarily unavailable." }, 503);
     const { data: meteringSnapshot, error: snapshotError } = await service
       .from("atlas_metering_snapshots")
       .select("model,input_token_ceiling")
-      .eq("request_uuid", reserve.data.request_uuid)
+      .eq("request_uuid", requestUuid)
       .single();
     const ceiling = meteringSnapshot?.input_token_ceiling;
+    const maximumCeiling = provider.provider === "groq" ? 131072 : ATLAS_MAX_INPUT_TOKENS;
     if (snapshotError || meteringSnapshot?.model !== provider.model ||
       typeof ceiling !== "number" || !Number.isSafeInteger(ceiling) ||
-      ceiling < 1024 || ceiling > ATLAS_MAX_INPUT_TOKENS) {
+      ceiling < 1024 || ceiling > maximumCeiling) {
       await settleReservation("failed", "metering_snapshot_unavailable");
       return json({ error: "Atlas verified input limit is unavailable." }, 503);
     }
-    const inputCheck = await checkAtlasLunaInput(provider.apiKey, providerBody, ceiling);
-    if (inputCheck !== "allowed") {
-      await settleReservation("failed", "input_preflight_failed");
-      return json({ error: inputCheck === "too_large"
-        ? "Atlas context exceeds the verified input budget. Start a shorter conversation."
-        : "Atlas could not verify the input cost. Please try again later." }, inputCheck === "too_large" ? 413 : 503);
-    }
-    dispatched = true;
-    const upstream = await streamAtlasCompletion(provider, providerBody);
-
-    if (!upstream.ok || !upstream.body) {
-      const message = await providerErrorMessage(upstream, provider);
-      await settleReservation("uncertain", "provider_failure");
-      return json({ error: message }, upstream.status === 429 ? 429 : 502);
+    if (provider.provider === "openai") {
+      const inputCheck = await checkAtlasLunaInput(provider.apiKey, providerBody, ceiling);
+      if (inputCheck !== "allowed") {
+        await settleReservation("failed", "input_preflight_failed");
+        return json({ error: inputCheck === "too_large"
+          ? "Atlas context exceeds the verified input budget. Start a shorter conversation."
+          : "Atlas could not verify the input cost. Please try again later." }, inputCheck === "too_large" ? 413 : 503);
+      }
     }
 
-    if (!upstream.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
-      await upstream.body.cancel().catch(() => undefined);
-      await settleReservation("uncertain", "unreadable_provider_response");
-      return json({ error: "Atlas provider returned an unreadable response. Please try again." }, 502);
+    if (provider.provider === "groq") {
+      let dispatchError = false;
+      const result = await dispatchGroqAtlasRequest({
+        config: provider,
+        body: providerBody,
+        structuredOutput,
+        authorize: async () => {
+          const authorization = await service.rpc("atlas_groq_dispatch_authorized", {
+            _request_uuid: requestUuid,
+          });
+          dispatchError = !!authorization.error;
+          return !authorization.error && authorization.data === true;
+        },
+        markDispatched: () => { dispatched = true; },
+        onResponseId: async (responseId) => {
+          const { data, error } = await service.rpc("atlas_record_groq_response_id", {
+            _request_uuid: requestUuid,
+            _response_id: responseId,
+          });
+          if (error || data !== true) throw new Error("Groq provider response reference could not be recorded.");
+          providerResponseId = responseId;
+        },
+        onUsage: (usage) => { providerUsage = usage; },
+        onFailure: (failure) => {
+          providerFailureObserved = true;
+          logProviderFailure(provider, failure);
+        },
+        onCooldown: (seconds) => cooldownUpdate ??= recordCooldown(seconds),
+      });
+      if (result.kind === "blocked") {
+        await settleReservation("failed", "provider_eligibility_withdrawn");
+        return json({ error: dispatchError
+          ? "Atlas provider eligibility is temporarily unavailable."
+          : "Current independent adult eligibility is required to use this AI provider." }, dispatchError ? 503 : 403);
+      }
+      if (result.kind === "http_error") {
+        const message = await providerErrorMessage(result.response, provider);
+        await settleReservation("uncertain", "provider_failure");
+        return json({ error: message }, result.response.status === 429 ? 429 : 502,
+          result.retryAfter === null ? {} : { "Retry-After": String(result.retryAfter) });
+      }
+      if (result.kind === "invalid_response") {
+        await settleReservation("uncertain", "unreadable_provider_response");
+        return json({ error: "Atlas provider returned an unreadable response. Please try again." }, 502);
+      }
+      if (result.kind === "incomplete") {
+        await settleReservation("uncertain", providerUsage ? "invalid_studyflow_response" : "usage_unavailable");
+        return json({ error: "Atlas could not prepare a complete structured StudyFlow. Your saved learning work is unchanged." }, 502);
+      }
+      if (result.kind === "structured") {
+        structuredProviderOutput = result.outputText;
+      } else {
+        providerStream = result.body;
+        waitForProviderPersistence = result.waitForProviderPersistence;
+      }
+    } else {
+      dispatched = true;
+      const upstream = await streamAtlasCompletion(provider, providerBody);
+      if (!upstream.ok || !upstream.body) {
+        const message = await providerErrorMessage(upstream, provider);
+        await settleReservation("uncertain", "provider_failure");
+        return json({ error: message }, upstream.status === 429 ? 429 : 502);
+      }
+      if (!upstream.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
+        await upstream.body.cancel().catch(() => undefined);
+        await settleReservation("uncertain", "unreadable_provider_response");
+        return json({ error: "Atlas provider returned an unreadable response. Please try again." }, 502);
+      }
+      providerStream = observeAtlasProviderSseStream(
+        upstream.body,
+        upstream.status,
+        (failure) => {
+          providerFailureObserved = true;
+          logProviderFailure(provider, failure);
+        },
+        undefined,
+        (payload) => {
+          const usage = finalMeteredUsage(payload, provider.model);
+          if (usage) providerUsage = usage;
+        },
+      );
     }
 
-    let providerFailureObserved = false;
-    const providerStream = observeAtlasProviderSseStream(
-  upstream.body,
-  upstream.status,
-  (failure) => {
-    providerFailureObserved = true;
-    logProviderFailure(provider, failure);
-  },
-  undefined,
-  (payload) => {
-    const usage = finalMeteredUsage(payload, provider.model);
-    if (usage) providerUsage = usage;
-  }
-);
-
-if (parsed.data.studyFlowOperation) {
+    if (operation) {
   try {
-    const rawProviderResponse = await new Response(providerStream).text();
-    const providerOutput = extractAtlasStudyFlowText(rawProviderResponse);
+    const providerOutput = structuredProviderOutput ?? extractAtlasStudyFlowText(
+      await new Response(providerStream!).text(),
+    );
     let decoded: unknown;
     try {
       decoded = JSON.parse(providerOutput);
@@ -702,6 +870,11 @@ if (parsed.data.studyFlowOperation) {
   }
 }
 
+if (!providerStream) {
+  await settleReservation("uncertain", "provider_stream_missing");
+  return json({ error: "Atlas did not return a usable response stream. Please try again." }, 502);
+}
+
 const finalStream = withMeteredSettlement(providerStream, () => settleReservation("uncertain", "stream_ended"));
 
 return new Response(finalStream, {
@@ -723,4 +896,6 @@ return new Response(finalStream, {
     }
     return json({ error: "Atlas is temporarily unavailable. Please try again." }, 502);
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleAtlasRequest);

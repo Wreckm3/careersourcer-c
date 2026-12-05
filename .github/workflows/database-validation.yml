@@ -9,8 +9,10 @@ on:
       - feat/atlas-beta-access
       - feat/age-eligibility
       - cleanup/remove-atlas-radar
+      - test/atlas-groq-integration
   pull_request:
     branches:
+      - main
       - database-test
       - "test/**"
   workflow_dispatch:
@@ -47,6 +49,11 @@ jobs:
 
       - name: Install Node dependencies
         run: npm ci
+
+      - name: Install Deno for Edge Function validation
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
 
       - name: Install compatible Supabase CLI
         uses: supabase/setup-cli@v1
@@ -130,6 +137,9 @@ jobs:
           echo "COLLAB_LOCAL_SUPABASE_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
           echo "COLLAB_LOCAL_SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
           echo "ATLAS_LOCAL_DB_URL=$DB_URL" >> "$GITHUB_ENV"
+          echo "SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
+          echo "SUPABASE_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+          echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
           echo "VITE_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
           echo "LOCAL_SUPABASE_VERIFIED=true" >> "$GITHUB_ENV"
 
@@ -151,6 +161,9 @@ jobs:
             echo "Required pgTAP database tests were skipped."
             exit 1
           fi
+
+      - name: Run Atlas request-handler integration test
+        run: deno test --allow-env --allow-net --allow-run=psql tests/atlas-groq-handler.test.ts
 
       - name: Run collaboration local-concurrency integration test
         id: collaboration
@@ -178,6 +191,12 @@ jobs:
       - name: Run local payment and Atlas unit/integration tests
         id: payment-atlas
         run: npx tsx --test tests/stripe-webhook.test.ts tests/mpesa-payment.test.ts tests/atlas-credit.test.ts tests/atlas-core.test.ts tests/atlas-mastery-recovery.test.ts tests/atlas-opportunity.test.ts tests/atlas-founder-controls.test.ts tests/atlas-research.test.ts tests/atlas-research-catalog.test.ts tests/atlas-research-service.test.ts tests/atlas-research-client.test.ts tests/atlas-mentor-style.test.ts tests/atlas-team-brief.test.ts tests/mpesa-checkout-guard.test.ts tests/atlas-web-learning-pilot.test.ts tests/atlas-learning-engine.test.ts tests/atlas-studyflow-learning.test.ts tests/atlas-trusted-assessment.test.ts tests/atlas-curriculum-mastery-display.test.ts tests/atlas-adaptive-recovery.test.ts tests/atlas-expanded-learning.test.ts tests/atlas-studyflow-scope.test.ts tests/atlas-mentor-proactivity.test.ts tests/atlas-native-learning.test.ts
+
+      - name: Run Groq adapter tests
+        run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts tests/atlas-groq-tokenizer.test.ts tests/atlas-groq-dispatch.test.ts tests/atlas-studyflow-strict-schema.test.ts
+
+      - name: Type-check Atlas Edge Function dependencies
+        run: deno check supabase/functions/atlas/index.ts
 
       - name: Run age eligibility tests
         run: npx tsx --test tests/age-eligibility-ui.test.ts tests/atlas-age-eligibility.test.ts

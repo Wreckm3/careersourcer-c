@@ -10,6 +10,8 @@ export interface AtlasStreamResult {
 }
 
 type AtlasTransportRequest = Pick<AtlasTurnPlan["request"], "messages" | "lessonContext"> & {
+  /** Stable for a caller retry; generated once for ordinary new turns. */
+  requestId?: string;
   feature?: "mentorship";
   mentorStyle?: MentorStyle;
   teamTaskId?: string;
@@ -19,6 +21,7 @@ export async function streamAtlasResponse(
   request: AtlasTransportRequest,
   onDelta: (answer: string) => void,
 ): Promise<AtlasStreamResult> {
+  const requestId = request.requestId ?? crypto.randomUUID();
   const { data: sessionData } = await supabase.auth.getSession();
   const res = await fetch(ATLAS_ENDPOINT, {
     method: "POST",
@@ -27,7 +30,7 @@ export async function streamAtlasResponse(
       Authorization: `Bearer ${sessionData.session?.access_token ?? ""}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
     },
-    body: JSON.stringify(request),
+    body: JSON.stringify({ ...request, requestId }),
   });
 
   if (!res.ok || !res.body) {
@@ -87,6 +90,7 @@ export function streamAtlasTeamRecommendation(
   onDelta: (answer: string) => void,
 ) {
   return streamAtlasResponse({
+    requestId: crypto.randomUUID(),
     messages: [{ role: "user", content: "Recommend a practical learning exercise for my assigned team task." }],
     lessonContext: null,
     feature: "mentorship",

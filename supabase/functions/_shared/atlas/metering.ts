@@ -3,6 +3,7 @@ export interface MeteredUsage {
   inputTokens: number;
   cachedTokens: number;
   outputTokens: number;
+  reasoningTokens: number | null;
   responseId: string;
 }
 function record(value: unknown): Record<string, unknown> | null {
@@ -21,15 +22,24 @@ export function finalMeteredUsage(payload: unknown, model: string): MeteredUsage
   if (response.service_tier !== undefined && response.service_tier !== null && response.service_tier !== "default") return null;
   const usage = record(response.usage);
   const details = record(usage?.input_tokens_details);
+  const outputDetails = record(usage?.output_tokens_details);
   const input = usage?.input_tokens, cached = details?.cached_tokens, output = usage?.output_tokens;
   if (!tokenCount(input) || !tokenCount(cached) || !tokenCount(output) || cached > input) return null;
+  const reasoning = outputDetails?.reasoning_tokens;
+  if (reasoning !== undefined && (!tokenCount(reasoning) || reasoning > output)) return null;
   if (details?.cache_write_tokens !== undefined && details.cache_write_tokens !== 0) return null;
   const writes = record(details?.cache_write_tokens_details);
   if (writes && Object.values(writes).some((value) => value !== 0)) return null;
   if (usage?.total_tokens !== undefined && usage.total_tokens !== input + output) return null;
   const tools = record(usage?.tool_usage) ?? record(response.tool_usage);
   if (tools && Object.values(tools).some((value) => value !== 0)) return null;
-  return { inputTokens: input, cachedTokens: cached, outputTokens: output, responseId: response.id };
+  return {
+    inputTokens: input,
+    cachedTokens: cached,
+    outputTokens: output,
+    reasoningTokens: typeof reasoning === "number" ? reasoning : null,
+    responseId: response.id,
+  };
 }
 
 /** Await settlement on successful close, read error, and explicit cancellation. */
