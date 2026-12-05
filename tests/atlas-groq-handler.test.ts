@@ -11,7 +11,7 @@ const quote = (value: string) => `'${value.replaceAll("'", "''")}'`;
 
 async function executeSql(sql: string): Promise<string> {
   const result = await new Deno.Command("psql", {
-    args: ["-X", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", requiredEnv("ATLAS_LOCAL_DB_URL"), "--command", sql],
+    args: ["-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "--dbname", requiredEnv("ATLAS_LOCAL_DB_URL"), "--command", sql],
     stdout: "piped",
     stderr: "piped",
   }).output();
@@ -171,7 +171,7 @@ Deno.test({
     };
 
     const readUsageRequest = async (userId: string, requestId: string) => {
-      const row = await executeSql(`
+      const row = (await executeSql(`
         SELECT jsonb_build_object(
           'status', request.status,
           'reasoning_tokens', request.reasoning_tokens,
@@ -180,7 +180,7 @@ Deno.test({
         FROM public.atlas_usage_requests AS request
         JOIN public.atlas_metering_snapshots AS snapshot ON snapshot.request_uuid=request.id
         WHERE request.user_id=${quote(userId)} AND request.request_id=${quote(requestId)};
-      `);
+      `)).trim();
       return row ? JSON.parse(row) as {
         status: string;
         reasoning_tokens: number | null;
