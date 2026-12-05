@@ -5,6 +5,8 @@ import { motion } from "framer-motion";
 import { ArrowLeft, Loader2 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
+import { supabaseWithLocalTypes } from "@/integrations/supabase/migrationClient";
+import { AGE_ELIGIBILITY_UPDATED, parseAgeEligibility, validateSignupDate } from "@/lib/ageEligibility";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -72,6 +74,7 @@ export default function Auth() {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [dateOfBirth, setDateOfBirth] = useState("");
   const [loading, setLoading] = useState(false);
   const [typingField, setTypingField] = useState<TypingField>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -104,6 +107,17 @@ export default function Auth() {
           toast.error(parsed.error.issues[0].message);
           return;
         }
+        if (!dateOfBirth) {
+          toast.error("Date of birth is required.");
+          return;
+        }
+        // The database, not the device clock, decides whether the date is valid.
+        // Do not place the date in auth metadata, URLs, or browser storage.
+        const validation = await validateSignupDate(dateOfBirth, (date) => supabaseWithLocalTypes.rpc("validate_age_declaration", { _date_of_birth: date }));
+        if (validation !== "valid") {
+          toast.error(validation === "unavailable" ? "We couldn't validate your date of birth. Please try again." : "Enter a valid date of birth that is not in the future.");
+          return;
+        }
         const { data, error } = await supabase.auth.signUp({
           email: parsed.data.email,
           password: parsed.data.password,
@@ -117,9 +131,17 @@ export default function Auth() {
           return;
         }
         if (data.session) {
-          toast.success("Account created. Welcome!");
+          const declaration = await supabaseWithLocalTypes.rpc("declare_age_eligibility", { _date_of_birth: dateOfBirth });
+          setDateOfBirth("");
+          if (declaration.error || !declaration.data || !["adult", "underage"].includes(parseAgeEligibility(declaration.data) ?? "")) {
+            toast.error("Please complete your age declaration to continue.");
+          } else {
+            window.dispatchEvent(new Event(AGE_ELIGIBILITY_UPDATED));
+            toast.success("Account created. Welcome!");
+          }
         } else {
-          toast.success("Account created. Check your email to confirm, then sign in.");
+          setDateOfBirth("");
+          toast.success("Check your email to confirm. You'll be asked to enter your date of birth again after signing in.");
           setMode("signin");
         }
       } else if (mode === "signin") {
@@ -241,6 +263,13 @@ export default function Auth() {
               isTyping={typingField === "name"}
               required
             />
+          )}
+          {mode === "signup" && (
+            <label htmlFor="signup-date-of-birth" className="block text-sm font-medium">
+              Date of birth
+              <input id="signup-date-of-birth" type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} autoComplete="bday" required className="mt-2 w-full rounded-xl border border-border bg-input-background px-4 py-3 text-foreground" />
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">For under-18s, we retain the date you turn 18 until the next eligibility check after your birthday; it can reveal your date of birth. For adults, we do not retain a date. This is self-declared, not independently verified.</span>
+            </label>
           )}
           <TypingInput
             type="email"
