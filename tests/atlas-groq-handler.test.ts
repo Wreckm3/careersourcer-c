@@ -290,6 +290,16 @@ Deno.test({
         throw new Error("Another account could access a request status");
       }
 
+      // With the first reservation still in the rolling minute, a second
+      // request must receive a clear pre-dispatch capacity response.
+      await executeSql(`UPDATE public.atlas_groq_limit_config SET requests_per_minute=1 WHERE id=1;`);
+      const full = await request(betaToken, crypto.randomUUID());
+      const fullText = await full.text();
+      if (full.status !== 429 || !fullText.includes("not sent") || providerCalls !== callsAfterSuccess) {
+        throw new Error(`Atlas did not explain that a capacity-limited request was not sent: ${full.status}`);
+      }
+      await executeSql(`UPDATE public.atlas_groq_limit_config SET requests_per_minute=28 WHERE id=1;`);
+
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
           SET created_at=clock_timestamp()-interval '2 minutes';
         INSERT INTO public.user_progress(user_id,selected_path)
@@ -416,7 +426,7 @@ Deno.test({
           verified_adult_policy_reviewed_at=NULL,verified_adult_policy_evidence_ref=NULL,
           cooldown_until=NULL,requests_per_minute=28,requests_per_day=950,
           tokens_per_minute=7500,tokens_per_day=190000,account_requests_per_minute=4,
-          account_requests_per_day=200,account_tokens_per_minute=2000,account_tokens_per_day=50000
+          account_requests_per_day=200,account_tokens_per_minute=2000,account_tokens_per_day=30000
           WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false,updated_by=NULL WHERE setting_id='atlas';
         UPDATE public.atlas_financial_controls

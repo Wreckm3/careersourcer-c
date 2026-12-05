@@ -8,7 +8,7 @@ SELECT is((SELECT tokens_per_day FROM public.atlas_groq_limit_config WHERE id=1)
 SELECT is((SELECT account_requests_per_minute FROM public.atlas_groq_limit_config WHERE id=1),4,'per-account RPM guard is retained');
 SELECT is((SELECT account_requests_per_day FROM public.atlas_groq_limit_config WHERE id=1),200,'per-account RPD guard is retained');
 SELECT is((SELECT account_tokens_per_minute FROM public.atlas_groq_limit_config WHERE id=1),2000,'independent per-account TPM guard is retained');
-SELECT is((SELECT account_tokens_per_day FROM public.atlas_groq_limit_config WHERE id=1),50000,'per-account TPD guard is retained');
+SELECT is((SELECT account_tokens_per_day FROM public.atlas_groq_limit_config WHERE id=1),30000,'per-account TPD guard is tightened to the reviewed default');
 SELECT is((SELECT enabled FROM public.atlas_groq_limit_config WHERE id=1),false,'provider stays disabled');
 SELECT is((SELECT compliance_enabled FROM public.atlas_groq_limit_config WHERE id=1),false,'compliance stays disabled');
 SELECT is(public.atlas_groq_input_cap(700),1300,'preflight respects lower per-account TPM including reserved output');

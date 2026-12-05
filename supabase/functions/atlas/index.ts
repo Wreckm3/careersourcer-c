@@ -442,9 +442,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
             : reason === "provider_eligibility_required"
               ? "This AI provider requires a current, independently verified adult eligibility review."
               : reason === "provider_cooldown"
-                ? "Atlas is briefly rate limited by its provider. Please retry after the indicated delay."
+                ? "Atlas is briefly rate limited by its provider. This request was not sent. After the indicated delay, start a new request."
                 : reason === "rate_limited"
-                  ? "Atlas has reached its provider request limit. Please try again later."
+                  ? "Atlas has reached its request or token limit. This request was not sent. Please start a new request later."
                   : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
       }, reason === "duplicate_request"
@@ -771,8 +771,8 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       if (result.kind === "blocked") {
         await settleReservation("failed", "provider_eligibility_withdrawn");
         return json({ error: dispatchError
-          ? "Atlas provider eligibility is temporarily unavailable."
-          : "Current independent adult eligibility is required to use this AI provider." }, dispatchError ? 503 : 403);
+          ? "Atlas provider access is temporarily unavailable. Please try again later."
+          : "Atlas cannot start this request right now. Provider capacity or account eligibility may have changed; please check your request status before starting a new request." }, 503);
       }
       if (result.kind === "http_error") {
         const message = await providerErrorMessage(result.response, provider);

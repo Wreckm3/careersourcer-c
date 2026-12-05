@@ -16,12 +16,13 @@ import { createAtlasConversationController } from "@/lib/atlas/conversationContr
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
-import { loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
+import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
+import { createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
 import { AtlasContextPanel, type AtlasWorkspaceProject } from "@/components/atlas/AtlasContextPanel";
 import { AtlasConversation } from "@/components/atlas/AtlasConversation";
-import { AtlasOperationStatus } from "@/components/atlas/AtlasOperationStatus";
+import { AtlasOperationStatus, type AtlasRecoveredRequest } from "@/components/atlas/AtlasOperationStatus";
 import { AtlasOrb } from "@/components/atlas/AtlasOrb";
 import { AtlasMissionCelebration } from "@/components/atlas/AtlasMissionCelebration";
 import { Button } from "@/components/ui/button";
@@ -98,6 +99,8 @@ export default function AtlasWorkspace() {
   const [operationStatus, setOperationStatus] = useState<{
     userId: string; loading: boolean; error: string | null; operations: OperationStatus[];
   } | null>(null);
+  const [recoveredOperation, setRecoveredOperation] = useState<(AtlasRecoveredRequest & { userId: string }) | null>(null);
+  const recoveryGuard = useMemo(createAtlasRecoveryGuard, []);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<{
     prompt: string;
     requestId: string;
@@ -125,6 +128,29 @@ export default function AtlasWorkspace() {
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
   const pendingStudyFlow = useRef(createPendingAtlasRequests());
+
+  useLayoutEffect(() => {
+    recoveryGuard.activate(user?.id ?? null);
+    return () => recoveryGuard.activate(null);
+  }, [recoveryGuard, user?.id]);
+
+  const recoverOperation = useCallback(async (id: string) => {
+    const userId = user?.id;
+    if (!userId) return;
+    const current = recoveryGuard.begin(userId);
+    setRecoveredOperation({ userId, id, loading: true, error: null, operation: null });
+    try {
+      const operation = await loadAtlasOperationStatus(id);
+      if (current()) setRecoveredOperation({ userId, id, loading: false, error: null, operation });
+    } catch (error) {
+      if (current()) setRecoveredOperation({
+        userId, id, loading: false,
+        error: error instanceof Error && error.message === "Enter a valid request ID."
+          ? error.message : "Request status is temporarily unavailable.",
+        operation: null,
+      });
+    }
+  }, [recoveryGuard, user?.id]);
 
   useEffect(() => {
     const userId = user?.id;
@@ -647,7 +673,9 @@ export default function AtlasWorkspace() {
             operations={operationStatus?.userId === user.id ? operationStatus.operations : []}
             loading={!operationStatus || operationStatus.userId !== user.id || operationStatus.loading}
             error={operationStatus?.userId === user.id ? operationStatus.error : null}
+            recovery={recoveredOperation?.userId === user.id ? recoveredOperation : null}
             onRefresh={() => setOperationRevision((revision) => revision + 1)}
+            onRecover={(operationId) => { void recoverOperation(operationId); }}
             onForget={(operationId) => {
               if (window.confirm("Allow a new StudyFlow request? The earlier request may still have incurred charges. Sending again can use credits and incur costs again.")) {
                 void pendingStudyFlow.current.forgetById(operationId);

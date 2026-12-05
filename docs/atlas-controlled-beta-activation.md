@@ -27,15 +27,47 @@ authorizes activation. Never create synthetic approvals in a production database
    Prepare conservative shared limits of 28 requests/minute, 950 requests/day,
    7,500 tokens/minute and 190,000 tokens/day. The migration preserves any
    lower limits already configured by an operator, so verify the effective
-   values after an authorized deployment. The independent per-learner
-   default remains 4 requests/minute, 200 requests/day, 2,000 tokens/minute
-   and 50,000 tokens/day. It is an Atlas fairness control, not a Groq limit.
+   values after an authorized deployment. The reviewed independent per-learner
+   defaults are 4 requests/minute, 200 requests/day, 4,000 tokens/minute
+   and 30,000 tokens/day. These are Atlas fairness controls, not Groq limits.
    Both sets of rolling limits apply, so the per-learner cap can still reject
-   a request that fits the provider and shared Atlas budgets. Adjusting it
-   requires a separate reviewed decision; retain the per-user and financial
-   guards. The quota-preflight uses the stricter configured per-request input
+   a request that fits the provider and shared Atlas budgets. The migration
+   does not increase an existing learner TPM setting: an existing 2,000 cap
+   stays at 2,000 until an operator explicitly applies a reviewed increase.
+   The migration only lowers the existing daily cap to at most 30,000 and
+   retains any stricter override. The quota-preflight uses the stricter configured per-request input
    ceiling after reserving maximum completion tokens. The atomic reservation
    separately accounts for other requests already in the rolling windows.
+
+   After a separate deployment authorization, a privileged operator may review
+   the actual singleton values and change the TPM only if the current value is
+   the value expressly approved for increase. For example, **only if the
+   existing 2,000 limit has been reviewed and the 4,000 increase approved**:
+
+   ```sql
+   UPDATE public.atlas_groq_limit_config
+   SET account_tokens_per_minute = 4000
+   WHERE id = 1 AND enabled = false
+     AND account_tokens_per_minute = 2000
+     AND account_tokens_per_day = 30000
+     AND EXISTS (SELECT 1 FROM public.atlas_financial_controls
+                 WHERE id = 1 AND emergency_shutdown = true)
+   RETURNING account_tokens_per_minute;
+   ```
+
+   A zero-row result means a value or control differs from this example; stop
+   and review rather than overwriting it. If the daily cap is deliberately
+   lower, use that reviewed value in the comparison and retain it. Record the approval
+   through the organization's change-control process. This SQL does not enable
+   Groq, alter emergency shutdown, or replace the independent financial and
+   eligibility checks. Do not execute it during preparation.
+
+   Admission is not a quality guarantee. With the current 700-token completion
+   cap, a compact schema-valid synthetic roadmap used 186 visible tokens, but
+   a more detailed valid example used 1,231 before reasoning. Actual reasoning
+   consumption is unknown until observed, and is included in the same output
+   cap. Review completion limits and representative quality before enabling
+   beta StudyFlow; increasing output also reduces the input budget under TPM.
 
 ## Manual verification and approval
 
@@ -59,6 +91,10 @@ authorizes activation. Never create synthetic approvals in a production database
    existing Founder-controlled mechanism and verify expiry and revocation.
    Confirm operators can monitor unsettled reservations, model usage, provider
    errors, cooldowns and circuit state, with a named response owner.
+   Testers can recover an operation ID and accounting status from another
+   signed-in device. A status lookup does not resend a request or retrieve a
+   lost answer; an uncertain request needs reconciliation before any deliberate
+   new attempt. Do not claim exactly-once provider execution.
 
 ## Deployment and activation after authorization
 

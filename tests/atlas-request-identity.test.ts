@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createPendingAtlasRequests, parseAtlasOperationStatuses } from "../src/lib/atlas/requestIdentity";
+import { createAtlasRecoveryGuard, recoverAtlasOperation } from "../src/lib/atlas/operationRecovery";
 
 test("a failed logical request retains its key and completion allows a new request", async () => {
   let next = 0;
@@ -41,4 +42,39 @@ test("operation status is validated and only represents accounting state", () =>
   assert.throws(() => parseAtlasOperationStatuses([{ ...row, accounting_status: "delivered" }]));
   assert.throws(() => parseAtlasOperationStatuses([{ ...row, created_at: "invalid" }]));
   assert.throws(() => parseAtlasOperationStatuses(null));
+});
+
+test("a request can be recovered by ID without generation or payload storage", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const row = { operation_id: id, kind: "studyflow_assess", created_at: "2026-12-05T12:00:00Z", accounting_status: "uncertain" };
+  let reads = 0;
+  const status = await recoverAtlasOperation(id, async (requestedId) => {
+    reads++;
+    assert.equal(requestedId, id);
+    return [{ ...row, unexpected_prompt: "never return this" }];
+  });
+  assert.deepEqual(status, row);
+  assert.equal(reads, 1);
+  // The authenticated RPC returns an empty array for another account or a
+  // missing ID; recovery does not try to submit it for generation.
+  assert.equal(await recoverAtlasOperation(id, async () => []), null);
+  await assert.rejects(() => recoverAtlasOperation("malformed", async () => { throw new Error("unexpected lookup"); }), /valid request ID/);
+  await assert.rejects(() => recoverAtlasOperation(id, async () => [{ ...row, operation_id: "00000000-0000-4000-8000-000000000002" }]), /Invalid request status/);
+  await assert.rejects(() => recoverAtlasOperation(id, async () => [row, row]), /Invalid request status/);
+});
+
+test("operation recovery ignores stale results after selection or account switches", () => {
+  const guard = createAtlasRecoveryGuard();
+  guard.activate("account-a");
+  const first = guard.begin("account-a");
+  assert.equal(first(), true);
+  const next = guard.begin("account-a");
+  assert.equal(first(), false);
+  assert.equal(next(), true);
+  guard.activate("account-b");
+  guard.activate("account-a");
+  assert.equal(next(), false);
+  const afterReload = createAtlasRecoveryGuard();
+  afterReload.activate("account-a");
+  assert.equal(afterReload.begin("account-a")(), true);
 });
