@@ -342,8 +342,10 @@ Deno.test({
         SET created_at=clock_timestamp()-interval '2 minutes';`);
       providerMode = "rate_limit";
       const limited = await request(betaToken, crypto.randomUUID());
-      if (limited.status !== 429 || limited.headers.get("retry-after") !== "11") {
-        throw new Error("The handler did not preserve the provider's shared retry-after cooldown");
+      const limitedRetryAfter = limited.headers.get("retry-after");
+      const limitedBody = await limited.text();
+      if (limited.status !== 429 || limitedRetryAfter !== "11") {
+        throw new Error(`The handler did not preserve the provider's shared retry-after cooldown: ${limited.status}, ${limitedRetryAfter}, ${limitedBody}`);
       }
       const callsAfterLimit = providerCalls;
       const cooled = await request(betaToken, crypto.randomUUID());
