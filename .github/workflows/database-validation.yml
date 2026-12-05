@@ -7,6 +7,7 @@ on:
       - "test/**"
       - fix/atlas-founder-entitlement-ui
       - feat/atlas-beta-access
+      - feat/age-eligibility
       - cleanup/remove-atlas-radar
   pull_request:
     branches:
@@ -30,6 +31,7 @@ jobs:
         github.ref_name == 'database-test' ||
         github.ref_name == 'fix/atlas-founder-entitlement-ui' ||
         github.ref_name == 'feat/atlas-beta-access' ||
+        github.ref_name == 'feat/age-eligibility' ||
         github.ref_name == 'cleanup/remove-atlas-radar' ||
         startsWith(github.ref_name, 'test/')
       }}
@@ -176,6 +178,9 @@ jobs:
       - name: Run local payment and Atlas unit/integration tests
         id: payment-atlas
         run: npx tsx --test tests/stripe-webhook.test.ts tests/mpesa-payment.test.ts tests/atlas-credit.test.ts tests/atlas-core.test.ts tests/atlas-mastery-recovery.test.ts tests/atlas-opportunity.test.ts tests/atlas-founder-controls.test.ts tests/atlas-research.test.ts tests/atlas-research-catalog.test.ts tests/atlas-research-service.test.ts tests/atlas-research-client.test.ts tests/atlas-mentor-style.test.ts tests/atlas-team-brief.test.ts tests/mpesa-checkout-guard.test.ts tests/atlas-web-learning-pilot.test.ts tests/atlas-learning-engine.test.ts tests/atlas-studyflow-learning.test.ts tests/atlas-trusted-assessment.test.ts tests/atlas-curriculum-mastery-display.test.ts tests/atlas-adaptive-recovery.test.ts tests/atlas-expanded-learning.test.ts tests/atlas-studyflow-scope.test.ts tests/atlas-mentor-proactivity.test.ts tests/atlas-native-learning.test.ts
+
+      - name: Run age eligibility tests
+        run: npx tsx --test tests/age-eligibility-ui.test.ts tests/atlas-age-eligibility.test.ts
 
       - name: Run TypeScript type check
         id: typescript

@@ -24,6 +24,7 @@ import {
 import { routeAtlasRequest } from "../_shared/atlas/credits.ts";
 import { finalMeteredUsage, withMeteredSettlement, type MeteredUsage } from "../_shared/atlas/metering.ts";
 import { checkAtlasLunaInput, ATLAS_BETA_MODEL, ATLAS_MAX_INPUT_TOKENS } from "../_shared/atlas/inputPreflight.ts";
+import { mayUseAtlasProvider } from "../_shared/atlas/ageEligibility.ts";
 import { normalizeAtlasLessonContext } from "../_shared/atlas/learningContext.ts";
 import { MENTOR_STYLES, mentorStyleInstruction } from "../_shared/atlas/mentorStyle.ts";
 import { buildAtlasConversationInstructions, STUDYFLOW_PROACTIVITY } from "../_shared/atlas/mentorProactivity.ts";
@@ -343,6 +344,14 @@ Deno.serve(async (req) => {
       return json({ error: "Atlas does not have enough credits for this request.", essentialMode: wallet.essential_mode }, 402);
     }
     const provider = getAtlasProviderConfig();
+    // Run before provider preflight or dispatch. This remains fail-closed when
+    // a future Groq adapter is integrated, regardless of entitlements.
+    if ((provider.provider as string) === "groq") {
+      const age = await db.rpc("get_age_eligibility");
+      if (age.error || !mayUseAtlasProvider(provider.provider, age.data)) {
+        return json({ error: "An adult age declaration is required for this AI provider." }, 403);
+      }
+    }
     if (provider.provider !== "openai" || provider.model !== ATLAS_BETA_MODEL) {
       return json({ error: "Atlas provider metering is not configured." }, 503);
     }

@@ -234,6 +234,18 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  get_age_eligibility: {
+    Args: Record<PropertyKey, never>;
+    Returns: Json;
+  };
+  declare_age_eligibility: {
+    Args: { _date_of_birth: string };
+    Returns: Json;
+  };
+  validate_age_declaration: {
+    Args: { _date_of_birth: string };
+    Returns: boolean;
+  };
   atlas_curriculum_mastery_snapshot: {
     Args: { _branch_id: string; _track_version: number };
     Returns: { module_id: string; demonstrated: boolean; prerequisites_met: boolean; mastered: boolean }[];
