@@ -197,6 +197,7 @@ test("concurrent Groq reservations serialize the shared quota and reject duplica
       VALUES (${quote(userId)},'adult_18_plus','approved',now(),now()+interval '1 day','groq-test-002');
       INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
       VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic concurrency fixture');
+      SELECT public.atlas_claim_operation(${quote(userId)},${quote(requestId)},'chat',repeat('a',64));
       UPDATE public.atlas_groq_limit_config SET enabled=true, compliance_enabled=true,
         provider_terms_reviewed_at=now(),provider_terms_evidence_ref='terms-test-002',
         retention_reviewed_at=now(),retention_evidence_ref='retention-test-002',
@@ -214,9 +215,33 @@ test("concurrent Groq reservations serialize the shared quota and reject duplica
     assert.equal(duplicate.duplicate, true);
     assert.equal(duplicate.reserved, false);
     assert.equal(await admin.query(`SELECT count(*) FROM public.atlas_groq_rate_reservations r JOIN public.atlas_usage_requests u ON u.id=r.request_uuid WHERE u.user_id=${quote(userId)};`), "1");
+
+    // Two independent Edge instances contend for the same committed request.
+    // The second transaction must wait, then see the durable held latch.
+    const requestUuid = await admin.query(`SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)} AND request_id=${quote(requestId)};`);
+    await first.query("BEGIN;");
+    const lease = await first.query(`SELECT public.atlas_groq_begin_dispatch(${quote(requestUuid)});`);
+    assert.match(lease, /^[0-9a-f-]{36}$/i);
+    const dispatchPid = await second.query("BEGIN; SELECT pg_backend_pid();");
+    const competingDispatch = started(second.query(`SELECT public.atlas_groq_begin_dispatch(${quote(requestUuid)});`));
+    await waitBlocked(admin, dispatchPid);
+    await first.query("COMMIT;");
+    assert.equal(await competingDispatch, "");
+    await second.query("COMMIT;");
+
+    // Simulate a process losing a cooldown-write transaction. Its rollback
+    // must leave the original latch held across database connections.
+    await first.query("BEGIN;");
+    assert.equal(await first.query(`SELECT public.atlas_groq_finish_dispatch(${quote(requestUuid)},${quote(lease)},30);`), "t");
+    await first.query("ROLLBACK;");
+    assert.equal(await second.query(`SELECT public.atlas_groq_begin_dispatch(${quote(requestUuid)});`), "");
+    assert.equal(await admin.query(`SELECT public.atlas_groq_finish_dispatch(${quote(requestUuid)},${quote(lease)},30);`), "t");
+    assert.equal(await admin.query(`SELECT public.atlas_groq_begin_dispatch(${quote(requestUuid)});`), "");
   } finally {
     await Promise.all([first.close(), second.close()]);
-    await admin.query(`DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
+    await admin.query(`UPDATE public.atlas_groq_dispatch_latch SET request_uuid=NULL,lease=NULL,acquired_at=NULL WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
+      DELETE FROM public.atlas_groq_dispatch_attempts WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
+      DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
       DELETE FROM eligibility_private.account_reviews WHERE user_id=${quote(userId)};
       DELETE FROM auth.users WHERE id=${quote(userId)};
       DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b';

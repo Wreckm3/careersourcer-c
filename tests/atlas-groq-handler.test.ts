@@ -272,6 +272,23 @@ Deno.test({
       if (duplicate.status !== 409 || providerCalls !== callsAfterSuccess) {
         throw new Error("A repeated request ID reached Groq instead of being rejected");
       }
+      const changedPayload = await request(betaToken, successRequestId, {
+        messages: [{ role: "user", content: "A different synthetic request." }],
+      });
+      if (changedPayload.status !== 409 || providerCalls !== callsAfterSuccess ||
+        !(await changedPayload.text()).includes("different content")) {
+        throw new Error("A request identity was reused for a different payload");
+      }
+      const ownClient = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${betaToken}` } } });
+      const ownStatus = await ownClient.rpc("atlas_my_operation", { _operation_id: successRequestId });
+      if (ownStatus.error || ownStatus.data?.[0]?.accounting_status !== "settled") {
+        throw new Error("The completed request was not visible to its authenticated owner");
+      }
+      const otherClient = createClient(url, anonKey, { global: { headers: { Authorization: `Bearer ${uninvitedToken}` } } });
+      const otherStatus = await otherClient.rpc("atlas_my_operation", { _operation_id: successRequestId });
+      if (otherStatus.error || otherStatus.data?.length !== 0) {
+        throw new Error("Another account could access a request status");
+      }
 
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
           SET created_at=clock_timestamp()-interval '2 minutes';
@@ -346,6 +363,18 @@ Deno.test({
         throw new Error("An interrupted stream was not held for response-ID reconciliation");
       }
 
+      // A crashed or interrupted worker leaves the durable circuit held. A
+      // second handler must not reach Groq until an operator recovers it.
+      const callsAfterInterrupt = providerCalls;
+      const whileHeld = await request(betaToken, crypto.randomUUID());
+      if (whileHeld.ok || providerCalls !== callsAfterInterrupt) {
+        throw new Error("An interrupted worker did not block a second dispatch");
+      }
+      // Fixture-only recovery in the loopback database. Production recovery
+      // requires the guarded operator procedure and fencing stale workers.
+      await executeSql(`UPDATE public.atlas_groq_dispatch_latch
+        SET request_uuid=NULL, lease=NULL, acquired_at=NULL WHERE id=1;`);
+
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
         SET created_at=clock_timestamp()-interval '2 minutes';`);
       providerMode = "rate_limit";
@@ -396,6 +425,11 @@ Deno.test({
             WHERE user_id IN (${createdUserIds.length
               ? createdUserIds.map(quote).join(",")
               : Object.values(ids).map(quote).join(",")}));
+        UPDATE public.atlas_groq_dispatch_latch SET request_uuid=NULL,lease=NULL,acquired_at=NULL WHERE id=1;
+        DELETE FROM public.atlas_groq_dispatch_attempts WHERE request_uuid IN
+          (SELECT id FROM public.atlas_usage_requests WHERE user_id IN (${createdUserIds.length
+            ? createdUserIds.map(quote).join(",")
+            : Object.values(ids).map(quote).join(",")}));
         DELETE FROM public.atlas_beta_access WHERE user_id IN (${createdUserIds.length
           ? createdUserIds.map(quote).join(",")
           : Object.values(ids).map(quote).join(",")});

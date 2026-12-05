@@ -15,11 +15,13 @@ import { isEnabled } from "@/config/features";
 import { createAtlasConversationController } from "@/lib/atlas/conversationController";
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
-import { createPendingAtlasRequests } from "@/lib/atlas/requestIdentity";
+import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
+import { loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
 import { AtlasContextPanel, type AtlasWorkspaceProject } from "@/components/atlas/AtlasContextPanel";
 import { AtlasConversation } from "@/components/atlas/AtlasConversation";
+import { AtlasOperationStatus } from "@/components/atlas/AtlasOperationStatus";
 import { AtlasOrb } from "@/components/atlas/AtlasOrb";
 import { AtlasMissionCelebration } from "@/components/atlas/AtlasMissionCelebration";
 import { Button } from "@/components/ui/button";
@@ -92,6 +94,10 @@ export default function AtlasWorkspace() {
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
+  const [operationRevision, setOperationRevision] = useState(0);
+  const [operationStatus, setOperationStatus] = useState<{
+    userId: string; loading: boolean; error: string | null; operations: OperationStatus[];
+  } | null>(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<{
     prompt: string;
     requestId: string;
@@ -119,6 +125,19 @@ export default function AtlasWorkspace() {
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
   const pendingStudyFlow = useRef(createPendingAtlasRequests());
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId) { setOperationStatus(null); return; }
+    let current = true;
+    setOperationStatus({ userId, loading: true, error: null, operations: [] });
+    void loadAtlasOperationStatuses().then((operations) => {
+      if (current) setOperationStatus({ userId, loading: false, error: null, operations });
+    }).catch(() => {
+      if (current) setOperationStatus({ userId, loading: false, error: "Could not load request status.", operations: [] });
+    });
+    return () => { current = false; };
+  }, [user?.id, operationRevision]);
 
   const memoryService = useMemo(() => createAtlasMemoryService(), []);
   const controller = useMemo(
@@ -243,9 +262,10 @@ export default function AtlasWorkspace() {
         setDraft("");
       }
       const key = JSON.stringify([studyFlowUserId, studyFlowBranchId, operation, instruction.slice(0, 1200)]);
-      const requestId = pendingStudyFlow.current.forOperation(key);
+      const requestId = await pendingStudyFlow.current.forOperation(key);
+      if (!current()) return;
       const result = await generateAtlasStudyFlow(operation, instruction, requestId);
-      pendingStudyFlow.current.complete(key, requestId);
+      await pendingStudyFlow.current.complete(key, requestId);
       if (!current()) return;
       setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
       await refreshStudyFlow(current);
@@ -273,9 +293,10 @@ export default function AtlasWorkspace() {
     if (!studyFlowBranchId || !studyFlowUserId || streaming) return;
     await runStudyFlowOperation(async current => {
       const key = JSON.stringify([studyFlowUserId, studyFlowBranchId, "assess", evidenceId]);
-      const requestId = pendingStudyFlow.current.forOperation(key);
+      const requestId = await pendingStudyFlow.current.forOperation(key);
+      if (!current()) return;
       await assessAtlasStudyFlowEvidence(evidenceId, requestId);
-      pendingStudyFlow.current.complete(key, requestId);
+      await pendingStudyFlow.current.complete(key, requestId);
       await refreshStudyFlow(current);
     }, "Atlas could not assess this evidence.", true);
   }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
@@ -621,6 +642,18 @@ export default function AtlasWorkspace() {
               </Button>
             </div>
           </header>
+
+          {user && <AtlasOperationStatus
+            operations={operationStatus?.userId === user.id ? operationStatus.operations : []}
+            loading={!operationStatus || operationStatus.userId !== user.id || operationStatus.loading}
+            error={operationStatus?.userId === user.id ? operationStatus.error : null}
+            onRefresh={() => setOperationRevision((revision) => revision + 1)}
+            onForget={(operationId) => {
+              if (window.confirm("Allow a new StudyFlow request? The earlier request may still have incurred charges. Sending again can use credits and incur costs again.")) {
+                void pendingStudyFlow.current.forgetById(operationId);
+              }
+            }}
+          />}
 
           <div className="flex min-h-0 flex-1">
             <section className="flex min-h-0 min-w-0 flex-1">

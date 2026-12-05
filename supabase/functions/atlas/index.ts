@@ -18,6 +18,7 @@ import {
 import { trimGroqConversation } from "../_shared/atlas/groqPreflight.ts";
 import { verifiedGroqChatInputBound } from "../_shared/atlas/groqTokenizer.ts";
 import { dispatchGroqAtlasRequest } from "../_shared/atlas/groqDispatch.ts";
+import { atlasOperationKind, atlasOperationPayloadHash } from "../_shared/atlas/operationIdentity.ts";
 import {
   authorizeAtlasFeature,
   getAtlasFeatureMinimumTier,
@@ -55,7 +56,7 @@ const AtlasFeatureSchema = z.enum([
 ]);
 const Request = z.object({
   messages: z.array(Message).min(1).max(12),
-  requestId: z.string().uuid().optional(),
+  requestId: z.string().uuid(),
   lessonContext: Lesson.nullish(),
   feature: AtlasFeatureSchema.default("mentorship"),
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
@@ -359,7 +360,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       (provider.provider === "groq" && provider.model !== GROQ_GPT_OSS_120B_MODEL)) {
       return json({ error: "Atlas provider metering is not configured." }, 503);
     }
-    const requestId = parsed.data.requestId ?? crypto.randomUUID();
+    const requestId = parsed.data.requestId;
     const serviceUrl = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const service = serviceUrl && serviceKey
@@ -367,6 +368,20 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       : null;
     if (!service) {
       return json({ error: "Atlas credits are temporarily unavailable." }, 503);
+    }
+    const claim = await service.rpc("atlas_claim_operation", {
+      _user_id: auth.user.id,
+      _operation_id: requestId,
+      _kind: atlasOperationKind(parsed.data),
+      _payload_hash: await atlasOperationPayloadHash(parsed.data),
+    });
+    if (claim.error || (claim.data !== "claimed" && claim.data !== "duplicate" && claim.data !== "identity_conflict")) {
+      return json({ error: "Atlas request identity is temporarily unavailable." }, 503);
+    }
+    if (claim.data !== "claimed") {
+      return json({ error: claim.data === "identity_conflict"
+        ? "This request identity cannot be reused for different content."
+        : "This request was already submitted. Check its status before starting a new request." }, 409);
     }
     let requestUuid: string | null = null;
     let reservationReason: string | null = null;
@@ -449,7 +464,6 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     let providerUsage: MeteredUsage | null = null;
     let providerResponseId: string | null = null;
     let settlement: Promise<void> | undefined;
-    let cooldownUpdate: Promise<void> | undefined;
     let waitForProviderPersistence: (() => Promise<void>) | null = null;
     // The caller's success/failure is not evidence of provider cost. Only a
     // pre-dispatch failure releases the reservation without usage.
@@ -457,8 +471,11 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       return settlement ??= (async () => {
         if (!requestUuid) return;
         try {
-          await cooldownUpdate;
-          await waitForProviderPersistence?.();
+          // A failed circuit update must leave the latch held, but it must not
+          // prevent independently settling known usage or holding uncertain cost.
+          try { await waitForProviderPersistence?.(); } catch {
+            console.error("Atlas provider dispatch latch remains held");
+          }
           const { error } = provider.provider === "groq"
             ? await service.rpc("atlas_settle_groq_metered_request", {
               _request_uuid: requestUuid,
@@ -652,10 +669,6 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     let providerFailureObserved = false;
     let providerStream: ReadableStream<Uint8Array> | null = null;
     let structuredProviderOutput: string | null = null;
-    const recordCooldown = async (seconds: number) => {
-      const { error } = await service.rpc("atlas_groq_cooldown", { _seconds: seconds });
-      if (error) console.error("Atlas provider cooldown could not be recorded");
-    };
 
     if (provider.provider === "groq") {
       const { data: rate, error: rateError } = await service
@@ -669,7 +682,13 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         rateCeiling < 1024 || rateCeiling > 131072) {
         return json({ error: "Atlas verified input limit is unavailable." }, 503);
       }
-      const preflight = await trimGroqConversation(instructions, input, rateCeiling, ({ instructions, messages }) =>
+      const { data: quotaCeiling, error: quotaError } = await service.rpc("atlas_groq_input_cap", {
+        _max_output: route.maxOutputTokens,
+      });
+      if (quotaError || typeof quotaCeiling !== "number" || !Number.isSafeInteger(quotaCeiling) || quotaCeiling < 1) {
+        return json({ error: "Atlas provider quota is temporarily unavailable." }, 503);
+      }
+      const preflight = await trimGroqConversation(instructions, input, Math.min(rateCeiling, quotaCeiling), ({ instructions, messages }) =>
         verifiedGroqChatInputBound({ instructions, messages, structuredOutput: structuredOutput ?? undefined })
       );
       if (preflight.status !== "allowed") {
@@ -709,16 +728,28 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
 
     if (provider.provider === "groq") {
       let dispatchError = false;
+      let dispatchLease: string | null = null;
+      const finishDispatch = async (seconds: number | null) => {
+        if (!dispatchLease) throw new Error("Groq dispatch lease unavailable.");
+        const { data, error } = await service.rpc("atlas_groq_finish_dispatch", {
+          _request_uuid: requestUuid,
+          _lease: dispatchLease,
+          _cooldown_seconds: seconds,
+        });
+        if (error || data !== true) throw new Error("Groq dispatch latch remains held.");
+        dispatchLease = null;
+      };
       const result = await dispatchGroqAtlasRequest({
         config: provider,
         body: providerBody,
         structuredOutput,
         authorize: async () => {
-          const authorization = await service.rpc("atlas_groq_dispatch_authorized", {
+          const authorization = await service.rpc("atlas_groq_begin_dispatch", {
             _request_uuid: requestUuid,
           });
           dispatchError = !!authorization.error;
-          return !authorization.error && authorization.data === true;
+          dispatchLease = typeof authorization.data === "string" ? authorization.data : null;
+          return !authorization.error && dispatchLease !== null;
         },
         markDispatched: () => { dispatched = true; },
         onResponseId: async (responseId) => {
@@ -734,7 +765,8 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           providerFailureObserved = true;
           logProviderFailure(provider, failure);
         },
-        onCooldown: (seconds) => cooldownUpdate ??= recordCooldown(seconds),
+        onCooldown: (seconds) => finishDispatch(seconds),
+        onRelease: () => finishDispatch(null),
       });
       if (result.kind === "blocked") {
         await settleReservation("failed", "provider_eligibility_withdrawn");
