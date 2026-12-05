@@ -7,6 +7,7 @@ on:
       - "test/**"
       - fix/atlas-founder-entitlement-ui
       - feat/atlas-beta-access
+      - feat/age-eligibility
       - cleanup/remove-atlas-radar
   pull_request:
     branches:
@@ -30,6 +31,7 @@ jobs:
         github.ref_name == 'database-test' ||
         github.ref_name == 'fix/atlas-founder-entitlement-ui' ||
         github.ref_name == 'feat/atlas-beta-access' ||
+        github.ref_name == 'feat/age-eligibility' ||
         github.ref_name == 'cleanup/remove-atlas-radar' ||
         startsWith(github.ref_name, 'test/')
       }}
@@ -179,6 +181,9 @@ jobs:
 
       - name: Run Groq adapter tests
         run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts
+
+      - name: Run age eligibility tests
+        run: npx tsx --test tests/age-eligibility-ui.test.ts tests/atlas-age-eligibility.test.ts
 
       - name: Run TypeScript type check
         id: typescript

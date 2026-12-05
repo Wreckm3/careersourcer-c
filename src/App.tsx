@@ -13,6 +13,7 @@ import { ErrorBoundary } from "./components/career/ErrorBoundary";
 import { OfflineNotice } from "./components/career/OfflineNotice";
 import { PageMeta } from "./components/career/PageMeta";
 import { RequireAuth } from "./components/RequireAuth";
+import { AgeDeclarationGate } from "./components/AgeDeclarationGate";
 
 // Code-split heavier / less-critical routes.
 const PathSelection = lazy(() => import("./pages/PathSelection"));
@@ -41,6 +42,7 @@ function RouteFallback() {
 function ProductApp() {
   return (
     <AuthProvider>
+      <AgeDeclarationGate>
       <SubscriptionProvider>
         <ProgressProvider>
           <ErrorBoundary>
@@ -71,6 +73,7 @@ function ProductApp() {
           </ErrorBoundary>
         </ProgressProvider>
       </SubscriptionProvider>
+      </AgeDeclarationGate>
     </AuthProvider>
   );
 }
