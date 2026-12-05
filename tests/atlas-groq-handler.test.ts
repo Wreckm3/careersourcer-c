@@ -272,6 +272,10 @@ Deno.test({
       const structuredResponse = await request(betaToken, crypto.randomUUID(), {
         studyFlowOperation: "generate",
         studyFlowInstruction: "Create a short roadmap for a synthetic learning topic.",
+        messages: [{
+          role: "user",
+          content: "Create a short roadmap for a synthetic learning topic.",
+        }],
       });
       if (!structuredResponse.ok) {
         throw new Error(`Strict StudyFlow handler request failed: ${structuredResponse.status} ${await structuredResponse.text()}`);
