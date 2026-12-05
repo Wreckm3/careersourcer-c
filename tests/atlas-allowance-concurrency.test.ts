@@ -192,9 +192,16 @@ test("concurrent Groq reservations serialize the shared quota and reject duplica
       VALUES (${quote(userId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${userId}@example.test`)},'',now(),'{}','{}',now(),now());
       INSERT INTO public.founder_atlas_entitlements(user_id) VALUES (${quote(userId)});
       SELECT public.atlas_grant_allowance(${quote(userId)},'builder',${quote(requestId)},now()+interval '30 days','subscription');
+      INSERT INTO eligibility_private.age_declarations(user_id,status) VALUES (${quote(userId)},'adult');
+      INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref)
+      VALUES (${quote(userId)},'adult_18_plus','approved',now(),now()+interval '1 day','groq-test-002');
       INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
-      VALUES ('openai/gpt-oss-120b',1000000,0,1000000,1024,now()+interval '1 day','synthetic concurrency fixture');
-      UPDATE public.atlas_groq_limit_config SET enabled=true, requests_per_minute=1 WHERE id=1;`);
+      VALUES ('openai/gpt-oss-120b',1000000,500000,1000000,1024,now()+interval '1 day','synthetic concurrency fixture');
+      UPDATE public.atlas_groq_limit_config SET enabled=true, compliance_enabled=true,
+        provider_terms_reviewed_at=now(),provider_terms_evidence_ref='terms-test-002',
+        retention_reviewed_at=now(),retention_evidence_ref='retention-test-002',
+        verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='adult-test-002',
+        requests_per_minute=1 WHERE id=1;`);
     await first.query("BEGIN;");
     assert.equal(JSON.parse(await first.query(reserve(requestId))).reserved, true);
     const pid = await second.query("BEGIN; SELECT pg_backend_pid();");
@@ -210,6 +217,7 @@ test("concurrent Groq reservations serialize the shared quota and reject duplica
   } finally {
     await Promise.all([first.close(), second.close()]);
     await admin.query(`DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests WHERE user_id=${quote(userId)});
+      DELETE FROM eligibility_private.account_reviews WHERE user_id=${quote(userId)};
       DELETE FROM auth.users WHERE id=${quote(userId)};
       DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b';
       UPDATE public.atlas_groq_limit_config SET enabled=false, requests_per_minute=30, cooldown_until=NULL WHERE id=1;`);

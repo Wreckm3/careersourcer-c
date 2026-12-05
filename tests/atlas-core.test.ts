@@ -48,7 +48,7 @@ import {
 describe("Atlas verified provider metering", () => {
   const terminal = { type: "response.completed", response: { id: "resp_fixture", model: "fixture-model", usage: { input_tokens: 100, output_tokens: 10, input_tokens_details: { cached_tokens: 20 } } } };
   it("accepts only final matching-model usage with exact token counts", () => {
-    assert.deepEqual(finalMeteredUsage(terminal, "fixture-model"), { inputTokens: 100, cachedTokens: 20, outputTokens: 10, responseId: "resp_fixture" });
+    assert.deepEqual(finalMeteredUsage(terminal, "fixture-model"), { inputTokens: 100, cachedTokens: 20, outputTokens: 10, reasoningTokens: null, responseId: "resp_fixture" });
     assert.equal(finalMeteredUsage(terminal, "other-model"), null);
     assert.equal(finalMeteredUsage({ ...terminal, type: "response.created" }, "fixture-model"), null);
   });

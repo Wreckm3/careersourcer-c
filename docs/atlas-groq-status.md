@@ -1,34 +1,79 @@
-# Atlas Groq integration: disabled work in progress
+# Atlas Groq integration status
 
-This branch contains a Groq chat-stream adapter, an isolated quota reservation
-guard, and a fail-closed context trimming helper. It does not connect Groq to
-the Atlas request handler. The handler still accepts only the existing OpenAI
-model, and the Groq quota configuration defaults to disabled. Do not activate
-this work in any environment that handles learner data.
+The request handler now supports the Groq Chat Completions path for
+`openai/gpt-oss-120b`. OpenAI remains the explicit rollback provider; there is
+no automatic provider switching. Groq remains disabled by default and this
+branch has not changed production settings, secrets, pricing, or data.
 
-The adapter expects `ATLAS_PROVIDER=groq`, `ATLAS_MODEL=openai/gpt-oss-120b`
-and a server-only `GROQ_API_KEY`; these settings alone cannot activate it.
-Existing OpenAI settings and the current request handler remain the rollback
-path. No provider rate is seeded by this branch.
+## Implemented
 
-Before integrating or enabling generation, the remaining work includes:
+- Server-only configuration uses `ATLAS_PROVIDER=groq`,
+  `ATLAS_MODEL=openai/gpt-oss-120b`, and `GROQ_API_KEY`.
+- The request boundary uses GPT-OSS's `o200k_harmony` tokenizer and Harmony chat
+  serialization, including the full system instruction and message envelope.
+  Strict StudyFlow schemas are separately tokenized and included in the bound.
+  Old conversation turns may be trimmed; system instructions and the latest
+  learner message are retained, and requests that still exceed the verified
+  ceiling fail closed.
+- Groq reservations enforce the existing metering snapshot, pricing,
+  allowance, emergency shutdown, spending, global quotas, per-account quotas,
+  request idempotency, and shared cooldown. Groq's independent adult review
+  and the existing age declaration are both checked at reservation and again
+  immediately before dispatch.
+- Groq streaming is normalized to Atlas events. Usage is accepted only when
+  input, output, cached, total, response ID, and reasoning-token fields are
+  internally consistent. Reasoning tokens remain an audited subset of output.
+- StudyFlow uses Groq strict JSON Schema in a non-streaming request. Atlas
+  validates the returned JSON against its existing authoritative Zod schemas
+  before persistence. There is no JSON-object fallback.
+- Provider response IDs are recorded when first observed. Interrupted requests
+  remain held for evidence-backed reconciliation through the existing
+  financial reconciliation flow, with a Groq wrapper that records reasoning
+  usage.
 
-- Verify the account's plan, limits, pricing, retention settings and legal
-  eligibility for teenage learners with Groq and appropriate counsel.
-- Implement and validate a conservative token counter for Groq's actual
-  gpt-oss message serialization; the current helper refuses to count without
-  an injected verified counter.
-- Connect quota reservation, shared retry-after cooldown and settlement to
-  the request handler, including reasoning-token accounting and interrupted
-  streams, and verify the full path under concurrent load.
-- Validate structured learning outputs and assessment integrity. Groq documents
-  that strict structured outputs do not support streaming; the adapter's JSON
-  object mode is not evidence of equivalent strict schema enforcement.
-- Verify and configure provider pricing and limits independently of user
-  credits. Test only with synthetic data and eligible operators.
+## Default-off gates and remaining prerequisites
 
-References: [Groq model](https://console.groq.com/docs/model/openai/gpt-oss-120b),
-[rate limits](https://console.groq.com/docs/rate-limits),
-[structured outputs](https://console.groq.com/docs/structured-outputs),
-[data handling](https://console.groq.com/docs/your-data), and
-[services agreement](https://console.groq.com/docs/legal/services-agreement).
+No Groq pricing row is seeded. The database config starts with both
+`atlas_groq_limit_config.enabled = false` and `compliance_enabled = false`.
+The internal default quota values are safeguards, not proof of the limits or
+pricing available to a real Groq account.
+
+Before any activation, an authorized rollout must independently confirm:
+
+1. The specific Groq account's plan, current model availability, rate limits,
+   pricing, billing method, and spend controls.
+2. Privacy, retention, provider terms, and the approved adult-only data
+   handling policy. Self-declared adult status is not independent verification;
+   the request also requires a current `adult_18_plus` operator review in
+   `eligibility_private.account_reviews`.
+3. Verified per-token rates and a conservative input ceiling, recorded in
+   `atlas_verified_metering_rates`. There are intentionally no seed rates.
+4. Synthetic integration tests, isolated database CI, and an authorized adult
+   operator's approval. Never use learner data for activation tests.
+
+After those independent reviews, a Founder operator can record compliance
+evidence with `atlas_groq_set_compliance`; that function does not itself enable
+generation. A separately approved operator must then enable the existing
+`atlas_groq_limit_config.enabled` gate and set the server-side provider
+configuration. Keep the existing emergency shutdown available.
+
+Rollback is to set the Groq `enabled` gate false, restore the existing
+OpenAI provider/model environment, and then remove the Groq server secret after
+in-flight requests are handled. Do not delete usage or reconciliation records.
+
+## Validation status
+
+Local Groq/provider/StudyFlow and Atlas tests, app TypeScript, Deno Edge Function
+and request-handler integration-test type-check, ESLint, and production build
+pass with local placeholder build variables. The workflow now exercises the
+actual request handler against synthetic Supabase users and a stubbed Groq
+response, including strict StudyFlow, settlement, interruption, eligibility,
+closed-pilot, shutdown, duplicate request, and cooldown cases. That
+request-handler test, migrations, pgTAP, and multi-session database tests still
+require isolated Supabase/Docker CI; they have not run locally. No live Groq
+request or learner data was used.
+
+References: [Groq text generation](https://console.groq.com/docs/text-chat),
+[strict structured outputs](https://console.groq.com/docs/structured-outputs),
+[GPT-OSS model card](https://huggingface.co/openai/gpt-oss-120b), and the
+[Groq services agreement](https://console.groq.com/docs/legal/services-agreement).

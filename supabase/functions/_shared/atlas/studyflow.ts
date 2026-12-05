@@ -1,4 +1,4 @@
-import { z } from "npm:zod@4";
+import { z } from "zod";
 
 const shortText = z.string().trim().min(1).max(240);
 const detailText = z.string().trim().min(1).max(600);
