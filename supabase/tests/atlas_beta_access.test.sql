@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(52);
+SELECT plan(54);
 SELECT set_config('test.beta_operator_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_free_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_paid_id',gen_random_uuid()::text,true);
@@ -56,7 +56,7 @@ RESET ROLE;
 
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_operator_id'),true);
 SET LOCAL ROLE authenticated;
-SELECT is((SELECT count(*)::integer FROM public.atlas_beta_access_search('beta-free@')),1,'operator can search registered users by email prefix');
+SELECT is((SELECT count(*)::integer FROM public.atlas_beta_access_search('beta-free@example.test')),1,'operator can search registered users by exact email');
 SELECT is((public.atlas_beta_access_grant(current_setting('test.beta_free_id')::uuid,NULL)->>'credit_allowance')::integer,
   current_setting('test.beta_pro_allowance')::integer,
   'grant defaults to the active bounded Pro allowance');
@@ -109,7 +109,14 @@ SELECT is((public.atlas_beta_access_extend(current_setting('test.beta_free_id'):
   true,'operator can extend an active trial by up to 30 days');
 SELECT is((public.atlas_beta_access_extend(current_setting('test.beta_free_id')::uuid,30)->>'expires_at') IS NOT NULL,
   true,'operator can extend again within the 90-day lifetime cap');
+SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_free_id'),true);
+SELECT is((public.ensure_atlas_allowance()->>'available')::integer,100,
+  'extending access does not reset or top up the current allowance');
+SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_operator_id'),true);
 RESET ROLE;
+SELECT is((SELECT count(*)::integer FROM public.atlas_allowance_grants
+  WHERE user_id=current_setting('test.beta_free_id')::uuid AND tier='elite' AND grant_type='subscription'),1,
+  'extending access keeps allowance provisioning idempotent');
 SELECT ok((SELECT expires_at <= granted_at+interval '90 days'
   FROM public.atlas_beta_access WHERE user_id=current_setting('test.beta_free_id')::uuid),
   'cumulative extension never exceeds 90 days');

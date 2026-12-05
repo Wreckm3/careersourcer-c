@@ -311,6 +311,18 @@ type LocalFunctions = {
       reason: string | null;
     }[];
   };
+  atlas_beta_pilot_status: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
+  atlas_beta_pilot_set_closed: {
+    Args: { _closed: boolean };
+    Returns: boolean;
+  };
+  atlas_can_generate: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
   atlas_studyflow_mastery_snapshot: {
     Args: { _branch_id: string; _revision: number };
     Returns: Json;

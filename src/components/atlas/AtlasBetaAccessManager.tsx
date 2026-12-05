@@ -55,8 +55,23 @@ export function AtlasBetaAccessManager() {
   const [auditEvents, setAuditEvents] = useState<BetaAuditEvent[]>([]);
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
+  const [closedPilot, setClosedPilot] = useState<boolean | null>(null);
+  const [pilotError, setPilotError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void supabase.rpc("atlas_beta_pilot_status").then(({ data, error: resultError }) => {
+      if (!active) return;
+      if (resultError) {
+        setPilotError("Closed-pilot status could not be verified.");
+        return;
+      }
+      setClosedPilot(data);
+    });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -80,14 +95,15 @@ export function AtlasBetaAccessManager() {
     setNotice(null);
     setCandidates([]);
     setSelectedUserId("");
-    if (emailQuery.trim().length < 3) {
-      setError("Enter at least 3 email characters to search.");
+    const email = emailQuery.trim();
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+[.][^\s@]+$/.test(email)) {
+      setError("Enter the user's complete registered email address.");
       return;
     }
     setWorking(true);
     try {
       const { data, error: resultError } = await supabase.rpc("atlas_beta_access_search", {
-        _email_prefix: emailQuery.trim(),
+        _email_prefix: email,
       });
       if (resultError) throw resultError;
       setCandidates(data ?? []);
@@ -107,6 +123,7 @@ export function AtlasBetaAccessManager() {
       setError("Credit allowance must be a positive whole number. The server enforces the Pro cap.");
       return;
     }
+    if (!window.confirm(`Grant complimentary Atlas Pro access to ${candidate.email} for 30 days? No payment method or automatic billing will be added.`)) return;
     await runAction(async () => {
       const { error: resultError } = await supabase.rpc("atlas_beta_access_grant", {
         _user_id: candidate.user_id,
@@ -140,6 +157,7 @@ export function AtlasBetaAccessManager() {
       setError("Extensions must be 1–30 days and total access cannot exceed 90 days.");
       return;
     }
+    if (!window.confirm(`Extend ${record.email}'s beta access by ${days} days? Total access cannot exceed 90 days.`)) return;
     void runAction(async () => {
       const { error: resultError } = await supabase.rpc("atlas_beta_access_extend", {
         _user_id: record.user_id,
@@ -171,6 +189,7 @@ export function AtlasBetaAccessManager() {
       setError("Enter a revocation reason of at least 5 characters.");
       return;
     }
+    if (!window.confirm(`Revoke beta access for ${record.email} now? Their existing subscription will remain unchanged.`)) return;
     void runAction(async () => {
       const { error: resultError } = await supabase.rpc("atlas_beta_access_revoke", {
         _user_id: record.user_id,
@@ -197,6 +216,25 @@ export function AtlasBetaAccessManager() {
     setExpandedAuditUser(userId);
   };
 
+  const toggleClosedPilot = () => {
+    if (closedPilot === null) return;
+    const nextState = !closedPilot;
+    const confirmation = nextState
+      ? "Enable closed-pilot mode? Free accounts without active beta access will be blocked from Atlas generation."
+      : "Disable closed-pilot mode? Free accounts will again be able to use Atlas generation under the normal access rules.";
+    if (!window.confirm(confirmation)) return;
+    void runAction(async () => {
+      const { data, error: resultError } = await supabase.rpc("atlas_beta_pilot_set_closed", { _closed: nextState });
+      if (resultError) throw resultError;
+      if (data !== nextState) throw new Error("Closed-pilot status could not be confirmed.");
+      setClosedPilot(nextState);
+      setPilotError(null);
+      setNotice(nextState
+        ? "Closed-pilot mode enabled. Uninvited free accounts are blocked from Atlas generation."
+        : "Closed-pilot mode disabled.");
+    });
+  };
+
   return (
     <section className="space-y-4 rounded-xl border border-border p-4" aria-labelledby="beta-access-title">
       <header className="space-y-1">
@@ -210,17 +248,34 @@ export function AtlasBetaAccessManager() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {notice && <p role="status" className="text-sm text-emerald-700">{notice}</p>}
 
+      <div className="space-y-2 rounded-lg border border-border p-3" aria-labelledby="beta-pilot-mode-title">
+        <h3 id="beta-pilot-mode-title" className="font-medium">Closed-pilot mode</h3>
+        <p className="text-sm text-muted-foreground">
+          When enabled, free accounts without an active beta grant cannot generate with Atlas. Paid subscribers, Founders,
+          and active testers keep their existing access. This setting is off by default.
+        </p>
+        {pilotError && <p role="alert" className="text-sm text-destructive">{pilotError}</p>}
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <p role="status" className="text-sm">
+            {closedPilot === null ? "Verifying setting…" : `Currently ${closedPilot ? "enabled" : "disabled"}.`}
+          </p>
+          <Button type="button" variant={closedPilot ? "destructive" : "outline"} disabled={working || closedPilot === null} onClick={toggleClosedPilot}>
+            {closedPilot ? "Disable closed pilot" : "Enable closed pilot"}
+          </Button>
+        </div>
+      </div>
+
       <div className="space-y-3 rounded-lg border border-border p-3">
         <h3 className="font-medium">Find a registered user</h3>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
-            type="search"
+            type="email"
             autoComplete="off"
             value={emailQuery}
             onChange={(event) => setEmailQuery(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") void searchUsers(); }}
-            placeholder="Email prefix (at least 3 characters)"
-            aria-label="Search registered users by email"
+            placeholder="Exact registered email address"
+            aria-label="Find registered user by exact email"
           />
           <Button type="button" variant="outline" disabled={working} onClick={() => void searchUsers()}>Search</Button>
         </div>

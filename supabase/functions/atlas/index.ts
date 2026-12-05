@@ -260,7 +260,7 @@ Deno.serve(async (req) => {
     const parsed = Request.safeParse(body);
     if (!parsed.success) return json({ error: "Invalid Atlas request." }, 400);
 
-    const [subscriptionResult, founderEntitlementResult, betaEntitlementResult] = await Promise.all([
+    const [subscriptionResult, founderEntitlementResult, betaEntitlementResult, generationAccessResult] = await Promise.all([
       db
         .from("subscriptions")
         .select("tier,status,current_period_end")
@@ -270,6 +270,7 @@ Deno.serve(async (req) => {
       // No frontend role, email, tier, or user ID can grant founder access.
       db.rpc("has_founder_atlas_entitlement"),
       db.rpc("has_beta_atlas_entitlement"),
+      db.rpc("atlas_can_generate"),
     ]);
     const { data: subscription, error: subscriptionError } = subscriptionResult;
     if (subscriptionError) {
@@ -290,6 +291,15 @@ Deno.serve(async (req) => {
       founderEntitlementResult.error ? false : founderEntitlementResult.data,
       betaEntitlementResult.error ? false : betaEntitlementResult.data,
     );
+    if (generationAccessResult.error) {
+      console.error("Atlas closed-pilot access check failed", generationAccessResult.error.message);
+      if (entitlements.tier === "free") {
+        return json({ error: "Atlas access is temporarily unavailable. Please try again shortly." }, 503);
+      }
+    } else if (generationAccessResult.data !== true) {
+      return json({ error: "Atlas is in closed-pilot mode. Contact the Founder team for access." }, 403);
+    }
+
     const featureAccess = authorizeAtlasFeature(entitlements, parsed.data.feature as AtlasFeature);
     if (!featureAccess.allowed) {
       return json(
@@ -357,11 +367,13 @@ Deno.serve(async (req) => {
       return json({
         error: reserve.data?.reason === "insufficient_credits"
           ? "Atlas does not have enough credits for this request."
-          : "Atlas credits or verified provider pricing are temporarily unavailable.",
+          : reserve.data?.reason === "closed_pilot"
+            ? "Atlas is in closed-pilot mode. Contact the Founder team for access."
+            : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
       }, reserve.data?.reason === "insufficient_credits"
         ? 402
-        : reserve.data?.reason === "entitlement_required" ? 403 : 503);
+        : reserve.data?.reason === "entitlement_required" || reserve.data?.reason === "closed_pilot" ? 403 : 503);
     }
     let trustedLessonContext: unknown = null;
     let teamTaskContext: Record<string, unknown> | null = null;
