@@ -380,6 +380,12 @@ Deno.test({
         DELETE FROM public.atlas_beta_access WHERE user_id IN (${createdUserIds.length
           ? createdUserIds.map(quote).join(",")
           : Object.values(ids).map(quote).join(",")});
+        DELETE FROM eligibility_private.account_reviews WHERE user_id IN (${createdUserIds.length
+          ? createdUserIds.map(quote).join(",")
+          : Object.values(ids).map(quote).join(",")});
+        DELETE FROM eligibility_private.age_declarations WHERE user_id IN (${createdUserIds.length
+          ? createdUserIds.map(quote).join(",")
+          : Object.values(ids).map(quote).join(",")});
         DELETE FROM auth.users WHERE id IN (${createdUserIds.length
           ? createdUserIds.map(quote).join(",")
           : Object.values(ids).map(quote).join(",")});
