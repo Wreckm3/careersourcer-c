@@ -18,8 +18,24 @@ authorizes activation. Never create synthetic approvals in a production database
    completion reservation against the account's verified rolling quotas. The
    completion allowance includes reasoning tokens. Do not omit system safety,
    curriculum instructions, relevant context or the latest user message to
-   force a request through. The reported 2,000 TPM is not independently
-   verified and is insufficient for at least one representative roadmap test.
+   force a request through. On 6 December 2026 the Founder reported checking
+   Show Current Project Limits for `openai/gpt-oss-120b` on the Free plan:
+   30 requests/minute, 1,000 requests/day, 8,000 tokens/minute and 200,000
+   tokens/day. The earlier 2,000 TPM provider-limit report was incorrect.
+   Recheck the dashboard before activation, as account limits can change.
+
+   Prepare conservative shared limits of 28 requests/minute, 950 requests/day,
+   7,500 tokens/minute and 190,000 tokens/day. The migration preserves any
+   lower limits already configured by an operator, so verify the effective
+   values after an authorized deployment. The independent per-learner
+   default remains 4 requests/minute, 200 requests/day, 2,000 tokens/minute
+   and 50,000 tokens/day. It is an Atlas fairness control, not a Groq limit.
+   Both sets of rolling limits apply, so the per-learner cap can still reject
+   a request that fits the provider and shared Atlas budgets. Adjusting it
+   requires a separate reviewed decision; retain the per-user and financial
+   guards. The quota-preflight uses the stricter configured per-request input
+   ceiling after reserving maximum completion tokens. The atomic reservation
+   separately accounts for other requests already in the rolling windows.
 
 ## Manual verification and approval
 

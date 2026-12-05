@@ -414,8 +414,8 @@ Deno.test({
           provider_terms_reviewed_at=NULL,provider_terms_evidence_ref=NULL,
           retention_reviewed_at=NULL,retention_evidence_ref=NULL,
           verified_adult_policy_reviewed_at=NULL,verified_adult_policy_evidence_ref=NULL,
-          cooldown_until=NULL,requests_per_minute=30,requests_per_day=1000,
-          tokens_per_minute=8000,tokens_per_day=200000,account_requests_per_minute=4,
+          cooldown_until=NULL,requests_per_minute=28,requests_per_day=950,
+          tokens_per_minute=7500,tokens_per_day=190000,account_requests_per_minute=4,
           account_requests_per_day=200,account_tokens_per_minute=2000,account_tokens_per_day=50000
           WHERE id=1;
         UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false,updated_by=NULL WHERE setting_id='atlas';
