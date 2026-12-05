@@ -7,7 +7,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Radar,
   Search,
   UserRound,
 } from "lucide-react";
@@ -28,7 +27,6 @@ interface AtlasSidebarProps {
   recentMessages: AtlasConversationMessage[];
   currentMessages: AtlasConversationMessage[];
   activePanel: AtlasWorkspacePanel;
-  radarEnabled?: boolean;
   onNewConversation: () => void;
   onToggleCollapsed: () => void;
   onOpenPanel: (panel: AtlasWorkspacePanel) => void;
@@ -52,7 +50,6 @@ export function AtlasSidebar({
   recentMessages,
   currentMessages,
   activePanel,
-  radarEnabled = false,
   onNewConversation,
   onToggleCollapsed,
   onOpenPanel,
@@ -143,20 +140,6 @@ export function AtlasSidebar({
           <BarChart3 />
           {!collapsed && <span>My progress</span>}
         </Button>
-        {radarEnabled && (
-          <Button
-            type="button"
-            variant="ghost"
-            className={navClass(activePanel === "radar")}
-            onClick={() => onOpenPanel("radar")}
-            title={collapsed ? "Atlas Radar" : undefined}
-            aria-label="Atlas Radar"
-            aria-pressed={activePanel === "radar"}
-          >
-            <Radar />
-            {!collapsed && <span>Atlas Radar</span>}
-          </Button>
-        )}
       </nav>
 
       {!collapsed && (
