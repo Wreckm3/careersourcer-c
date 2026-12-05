@@ -435,6 +435,11 @@ export async function completeAtlasGroqStructured(
       return { kind: "incomplete", responseId: null, usage: null };
     }
     const completion = asRecord(payload);
+    // Usage must be priced only against the exact requested model. A missing
+    // or different response model cannot be reconciled to this rate snapshot.
+    if (completion?.model !== config.model) {
+      return { kind: "incomplete", responseId: null, usage: null };
+    }
     const choices = completion?.choices;
     const choice = Array.isArray(choices) ? asRecord(choices[0]) : null;
     const message = asRecord(choice?.message);
@@ -466,6 +471,7 @@ export function normalizeGroqStream(body: ReadableStream<Uint8Array>, model: str
   let started = false;
   let finished = false;
   let completed = false;
+  let failed = false;
   const emit = (controller: TransformStreamDefaultController<Uint8Array>, payload: unknown) =>
     controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
   const frame = (raw: string, controller: TransformStreamDefaultController<Uint8Array>) => {
@@ -487,7 +493,17 @@ export function normalizeGroqStream(body: ReadableStream<Uint8Array>, model: str
     let parsed: unknown;
     try { parsed = JSON.parse(data); } catch { throw new Error("Malformed Groq stream"); }
     const event = asRecord(parsed);
-    if (!event || event.error) throw new Error("Groq stream failed");
+    if (!event) throw new Error("Groq stream failed");
+    if (event.error || event.type === "error") {
+      // Never forward provider messages, which may contain learner data. The
+      // observer needs a machine-readable rate-limit signal to persist the
+      // shared cooldown before settlement.
+      const category = classifyAtlasProviderFailure(null, event);
+      emit(controller, { type: "error", error: { code: category === "rate_limit" ? "rate_limit" : "provider_error" } });
+      failed = true;
+      controller.terminate();
+      return;
+    }
     if (typeof event.id === "string") responseId = event.id;
     if (typeof event.model === "string") responseModel = event.model;
     if (!started && responseId && responseModel === model) {
@@ -511,6 +527,7 @@ export function normalizeGroqStream(body: ReadableStream<Uint8Array>, model: str
       pending = pending.slice(match.index + match[0].length);
       if (completed) throw new Error("Unexpected Groq stream data");
       frame(current, controller);
+      if (failed) return;
     }
     if (pending.length > 1_000_000) throw new Error("Oversized Groq stream frame");
   };

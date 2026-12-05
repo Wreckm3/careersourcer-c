@@ -269,7 +269,7 @@ Deno.test({
       const callsAfterSuccess = providerCalls;
 
       const duplicate = await request(betaToken, successRequestId);
-      if (duplicate.ok || providerCalls !== callsAfterSuccess) {
+      if (duplicate.status !== 409 || providerCalls !== callsAfterSuccess) {
         throw new Error("A repeated request ID reached Groq instead of being rejected");
       }
 

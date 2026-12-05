@@ -15,6 +15,7 @@ import { isEnabled } from "@/config/features";
 import { createAtlasConversationController } from "@/lib/atlas/conversationController";
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
+import { createPendingAtlasRequests } from "@/lib/atlas/requestIdentity";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
 import { AtlasContextPanel, type AtlasWorkspaceProject } from "@/components/atlas/AtlasContextPanel";
@@ -91,7 +92,12 @@ export default function AtlasWorkspace() {
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
-  const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const [lastFailedPrompt, setLastFailedPrompt] = useState<{
+    prompt: string;
+    requestId: string;
+    messages: AtlasConversationMessage[];
+    userId: string;
+  } | null>(null);
   const [composerFocusKey, setComposerFocusKey] = useState(0);
   const [mode, setMode] = useState<AtlasResponseMode>("Adaptive");
   const { style: mentorStyle, setStyle: setMentorStyle, persisted: mentorStylePersisted } = useAtlasMentorStyle(user?.id);
@@ -112,6 +118,7 @@ export default function AtlasWorkspace() {
   const [studyFlowError, setStudyFlowError] = useState<string | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
+  const pendingStudyFlow = useRef(createPendingAtlasRequests());
 
   const memoryService = useMemo(() => createAtlasMemoryService(), []);
   const controller = useMemo(
@@ -229,18 +236,21 @@ export default function AtlasWorkspace() {
   }, [runStudyFlowOperation, studyFlowUserId]);
 
   const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string, chatRequest?: string) => {
-    if (!studyFlowBranchId || streaming) return;
+    if (!studyFlowBranchId || !studyFlowUserId || streaming) return;
     await runStudyFlowOperation(async current => {
       if (chatRequest && current()) {
         setMessages(previous => [...previous, { role: "user", content: chatRequest }]);
         setDraft("");
       }
-      const result = await generateAtlasStudyFlow(operation, instruction);
+      const key = JSON.stringify([studyFlowUserId, studyFlowBranchId, operation, instruction.slice(0, 1200)]);
+      const requestId = pendingStudyFlow.current.forOperation(key);
+      const result = await generateAtlasStudyFlow(operation, instruction, requestId);
+      pendingStudyFlow.current.complete(key, requestId);
       if (!current()) return;
       setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
       await refreshStudyFlow(current);
     }, "Atlas could not prepare a StudyFlow.", true);
-  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId]);
+  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
 
   const handleApproveStudyFlow = useCallback(async () => {
     if (!studyFlowBranchId) return;
@@ -260,12 +270,15 @@ export default function AtlasWorkspace() {
   }, [refreshStudyFlow, runStudyFlowOperation, studyFlowBranchId]);
 
   const handleAssessStudyEvidence = useCallback(async (evidenceId: string) => {
-    if (!studyFlowBranchId || streaming) return;
+    if (!studyFlowBranchId || !studyFlowUserId || streaming) return;
     await runStudyFlowOperation(async current => {
-      await assessAtlasStudyFlowEvidence(evidenceId);
+      const key = JSON.stringify([studyFlowUserId, studyFlowBranchId, "assess", evidenceId]);
+      const requestId = pendingStudyFlow.current.forOperation(key);
+      await assessAtlasStudyFlowEvidence(evidenceId, requestId);
+      pendingStudyFlow.current.complete(key, requestId);
       await refreshStudyFlow(current);
     }, "Atlas could not assess this evidence.", true);
-  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId]);
+  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
 
   const historyMessages = useMemo(
     () => [...storedMessages, ...archivedMessages],
@@ -346,12 +359,13 @@ export default function AtlasWorkspace() {
     setMobileDrawer(null);
   }, [messages, streaming]);
 
-  const send = useCallback(async (input: string, retryPrompt?: string) => {
-    const rawInput = retryPrompt ?? input;
+  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt) => {
+    const rawInput = retryAttempt?.prompt ?? input;
     const trimmed = rawInput.trim();
     if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked) return;
 
-    const requestedRoadmap = !retryPrompt ? roadmapRequest(trimmed) : null;
+    if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
+    const requestedRoadmap = !retryAttempt ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
       if (!studyFlowReady || studyFlowError) {
         setMessages(previous => [...previous, { role: "user", content: trimmed }]);
@@ -369,7 +383,9 @@ export default function AtlasWorkspace() {
       return;
     }
 
-    const prompt = retryPrompt ?? MODE_PREFIXES[mode](trimmed);
+    const prompt = retryAttempt?.prompt ?? MODE_PREFIXES[mode](trimmed);
+    const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
+    const priorMessages = retryAttempt?.messages ?? messages;
     setError(null);
     setDraft("");
     setStreaming(true);
@@ -377,12 +393,12 @@ export default function AtlasWorkspace() {
     let pendingMessages: AtlasConversationMessage[] | null = null;
 
     try {
-      const plan = await controller.prepareTurn(controllerContext, messages, prompt);
+      const plan = await controller.prepareTurn(controllerContext, priorMessages, prompt);
       pendingMessages = plan.messages;
       setStoredProject(plan.memory.currentProject);
       setMessages([...plan.messages, { role: "assistant", content: "" }]);
 
-      const { answer } = await streamAtlasResponse({ ...plan.request, ...(mentorStyleEnabled ? { mentorStyle } : {}) }, (answer) => {
+      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(mentorStyleEnabled ? { mentorStyle } : {}) }, (answer) => {
         setMessages([...plan.messages, { role: "assistant", content: answer }]);
       });
 
@@ -390,8 +406,8 @@ export default function AtlasWorkspace() {
       await refreshAtlasCredits();
     } catch (caught) {
       const failure = caught as Error & { upgrade?: boolean };
-      setMessages(pendingMessages ?? messages);
-      setLastFailedPrompt(prompt);
+      setMessages(pendingMessages ?? priorMessages);
+      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId });
       setError({
         message: failure.message || "Network problem reaching Atlas. Try again.",
         upgrade: failure.upgrade,
@@ -403,7 +419,7 @@ export default function AtlasWorkspace() {
   }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, mode, streaming, mentorStyle, mentorStyleEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow]);
 
   const retry = useCallback(() => {
-    if (lastFailedPrompt) void send(lastFailedPrompt, lastFailedPrompt);
+    if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
   }, [lastFailedPrompt, send]);
 
   const panelTransition = reducedMotion

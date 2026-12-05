@@ -399,7 +399,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       } | null;
       if (reserve.error || !data?.reserved || data.duplicate || !data.request_uuid) {
         reservationError = !!reserve.error;
-        reservationReason = data?.reason ?? null;
+        reservationReason = data?.duplicate ? "duplicate_request" : data?.reason ?? null;
         reservationRetryAfter = data?.retry_after ?? null;
         return false;
       }
@@ -418,7 +418,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         );
       }
       return json({
-        error: reason === "insufficient_credits"
+        error: reason === "duplicate_request"
+          ? "This Atlas request was already submitted. Its result or usage may need review before trying a new request."
+          : reason === "insufficient_credits"
           ? "Atlas does not have enough credits for this request."
           : reason === "closed_pilot"
             ? "Atlas is in closed-pilot mode. Contact the Founder team for access."
@@ -430,7 +432,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
                   ? "Atlas has reached its provider request limit. Please try again later."
                   : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
-      }, reason === "insufficient_credits"
+      }, reason === "duplicate_request"
+        ? 409
+        : reason === "insufficient_credits"
         ? 402
         : reason === "entitlement_required" || reason === "closed_pilot" || reason === "provider_eligibility_required"
           ? 403

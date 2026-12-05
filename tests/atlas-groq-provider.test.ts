@@ -104,4 +104,19 @@ describe("Groq Atlas provider", () => {
     assert.equal(parseAtlasRetryAfterSeconds("999999", 0), 86_400);
     assert.equal(parseAtlasRetryAfterSeconds(null, 0), 60);
   });
+
+  it("never prices or accepts structured usage from a missing or different model", async () => {
+    for (const model of [undefined, "another-model"]) {
+      const result = await completeAtlasGroqStructured(config(), requestBody,
+        { name: "atlas_test", schema: { type: "object" } }, async () =>
+          new Response(JSON.stringify({
+            id: "synthetic-id", model,
+            choices: [{ finish_reason: "stop", message: { content: '{"answer":"ok"}' } }],
+            usage: { prompt_tokens: 12, completion_tokens: 8, total_tokens: 20,
+              prompt_tokens_details: { cached_tokens: 0 } },
+          }), { headers: { "content-type": "application/json" } }),
+      );
+      assert.deepEqual(result, { kind: "incomplete", responseId: null, usage: null });
+    }
+  });
 });

@@ -150,6 +150,32 @@ test("provider 429 sets a shared bounded cooldown and preserves Retry-After", as
   if (result.kind === "http_error") assert.equal(result.retryAfter, 13);
 });
 
+test("streamed provider rate limits are sanitized and set the shared cooldown", async () => {
+  const cooldowns: number[] = [];
+  const failures: string[] = [];
+  const result = await dispatchGroqAtlasRequest({
+    config: config(), body, structuredOutput: null,
+    authorize: async () => true,
+    markDispatched: () => undefined,
+    onResponseId: async () => undefined,
+    onUsage: () => assert.fail("provider error cannot report final usage"),
+    onFailure: (failure) => failures.push(failure.category),
+    onCooldown: async (seconds) => { cooldowns.push(seconds); },
+    fetchImpl: async () => new Response(
+      'data: {"error":{"code":"rate_limit_exceeded","message":"private learner text"}}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  });
+  assert.equal(result.kind, "stream");
+  if (result.kind !== "stream") return;
+  const output = await new Response(result.body).text();
+  await result.waitForProviderPersistence();
+  assert.deepEqual(failures, ["rate_limit"]);
+  assert.deepEqual(cooldowns, [60]);
+  assert.match(output, /"code":"rate_limit"/);
+  assert.doesNotMatch(output, /private learner text|\[DONE\]/);
+});
+
 test("an interrupted generation does not report a billable final usage record", async () => {
   const responseIds: string[] = [];
   const result = await dispatchGroqAtlasRequest({
