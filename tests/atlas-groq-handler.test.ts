@@ -61,6 +61,7 @@ Deno.test({
     const anon = createClient(url, anonKey, { auth: { persistSession: false } });
     const createdUserIds: string[] = [];
     let providerCalls = 0;
+    let diagnoseReservation = false;
     let providerMode: "success" | "interrupted" | "rate_limit" = "success";
 
     globalThis.fetch = async (input, init) => {
@@ -150,7 +151,13 @@ Deno.test({
         }) + "data: [DONE]\n\n";
         return new Response(body, { headers: { "content-type": "text/event-stream" } });
       }
-      return previousFetch(input, init);
+      const response = await previousFetch(input, init);
+      if (diagnoseReservation && requestUrl.includes("/rpc/atlas_reserve_groq_request")) {
+        const result = await response.clone().json().catch(() => null);
+        const reason = Array.isArray(result) ? result[0]?.reason : result?.reason;
+        console.log("Synthetic Atlas reservation diagnostic:", reason ?? "no rejection reason");
+      }
+      return response;
     };
 
     const createUser = async (email: string) => {
@@ -341,7 +348,9 @@ Deno.test({
       await executeSql(`UPDATE public.atlas_groq_rate_reservations
         SET created_at=clock_timestamp()-interval '2 minutes';`);
       providerMode = "rate_limit";
+      diagnoseReservation = true;
       const limited = await request(betaToken, crypto.randomUUID());
+      diagnoseReservation = false;
       const limitedRetryAfter = limited.headers.get("retry-after");
       const limitedBody = await limited.text();
       if (limited.status !== 429 || limitedRetryAfter !== "11") {
