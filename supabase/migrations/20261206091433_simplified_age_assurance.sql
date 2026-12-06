@@ -232,7 +232,7 @@ AS $$
 DECLARE
   declaration_status text;
   review eligibility_private.account_reviews%ROWTYPE;
-  current_time timestamptz := pg_catalog.clock_timestamp();
+  checked_at timestamptz := pg_catalog.clock_timestamp();
 BEGIN
   declaration_status := eligibility_private.age_status_for(_user_id);
   IF declaration_status = 'unknown' THEN
@@ -254,8 +254,8 @@ BEGIN
     RETURN 'additional_verification_required';
   END IF;
   IF FOUND
-    AND review.reviewed_at <= current_time
-    AND review.valid_until > current_time
+    AND review.reviewed_at <= checked_at
+    AND review.valid_until > checked_at
     AND (
       (declaration_status = 'adult' AND review.age_band <> 'adult_18_plus')
       OR (declaration_status = 'teen_13_17' AND review.age_band <> 'teen_13_17')
@@ -270,8 +270,8 @@ BEGIN
   IF FOUND
     AND review.decision = 'approved'
     AND review.age_band = 'teen_13_17'
-    AND review.reviewed_at <= current_time
-    AND review.valid_until > current_time
+    AND review.reviewed_at <= checked_at
+    AND review.valid_until > checked_at
     AND review.guardian_consent_at IS NOT NULL THEN
     RETURN 'teen_eligible';
   END IF;
@@ -357,7 +357,7 @@ AS $$
 DECLARE
   review eligibility_private.account_reviews%ROWTYPE;
   method eligibility_private.adult_assurance_methods%ROWTYPE;
-  current_time timestamptz := pg_catalog.clock_timestamp();
+  checked_at timestamptz := pg_catalog.clock_timestamp();
 BEGIN
   IF _user_id IS NULL THEN
     RETURN false;
@@ -367,8 +367,8 @@ BEGIN
   WHERE user_id = _user_id
     AND decision = 'approved'
     AND age_band = 'adult_18_plus'
-    AND reviewed_at <= current_time
-    AND valid_until > current_time
+    AND reviewed_at <= checked_at
+    AND valid_until > checked_at
   FOR SHARE;
   IF NOT FOUND THEN
     RETURN false;
@@ -385,7 +385,7 @@ BEGIN
   FOR SHARE;
   RETURN FOUND
     AND method.state = 'reviewed_active'
-    AND method.reviewed_at <= current_time;
+    AND method.reviewed_at <= checked_at;
 END;
 $$;
 REVOKE ALL ON FUNCTION eligibility_private.groq_verified_adult_for(uuid)
@@ -400,7 +400,7 @@ AS $$
 DECLARE
   declaration_status text;
   review eligibility_private.account_reviews%ROWTYPE;
-  current_time timestamptz := pg_catalog.clock_timestamp();
+  checked_at timestamptz := pg_catalog.clock_timestamp();
 BEGIN
   declaration_status := eligibility_private.age_status_for(_user_id);
   IF declaration_status = 'unknown' THEN
@@ -420,8 +420,8 @@ BEGIN
     RETURN 'additional_verification_required';
   END IF;
   IF FOUND
-    AND review.reviewed_at <= current_time
-    AND review.valid_until > current_time
+    AND review.reviewed_at <= checked_at
+    AND review.valid_until > checked_at
     AND (
       review.age_band <> 'adult_18_plus'
       OR (review.assurance_source = 'independent_age_assurance'
