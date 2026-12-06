@@ -87,12 +87,14 @@ SET LOCAL ROLE authenticated;
 SELECT is(public.get_age_eligibility()->>'status','unknown','reset restores unknown until redeclaration');
 SELECT is(public.declare_age_eligibility('1980-01-01')->>'status','adult','account holder can redeclare after controlled reset');
 RESET ROLE;
-INSERT INTO eligibility_private.account_reviews(
-  user_id,age_band,decision,reviewed_at,valid_until,evidence_ref
-) VALUES (
-  'a1000000-0000-4000-8000-000000000001','adult_18_plus','additional_verification_required',
-  now()-interval '2 days',now()-interval '1 day','expired-conflict-001'
-);
+UPDATE eligibility_private.account_reviews
+SET age_band = 'adult_18_plus',
+    decision = 'additional_verification_required',
+    reviewed_at = now() - interval '2 days',
+    valid_until = now() - interval '1 day',
+    guardian_consent_at = NULL,
+    evidence_ref = 'expired-conflict-001'
+WHERE user_id = 'a1000000-0000-4000-8000-000000000001';
 SELECT set_config('request.jwt.claim.sub','a1000000-0000-4000-8000-000000000001',true);
 SET LOCAL ROLE authenticated;
 SELECT is(public.get_age_eligibility()->>'onboarding_status','additional_verification_required','an unresolved age-assurance conflict remains blocked after an old review expires');
