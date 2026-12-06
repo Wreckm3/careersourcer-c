@@ -6,7 +6,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import { z } from "zod";
 import { supabase } from "@/integrations/supabase/client";
 import { supabaseWithLocalTypes } from "@/integrations/supabase/migrationClient";
-import { AGE_ELIGIBILITY_UPDATED, parseAgeEligibility, validateSignupDate } from "@/lib/ageEligibility";
+import { AGE_ELIGIBILITY_UPDATED, parseAgeEligibility, preflightSignupAge } from "@/lib/ageEligibility";
 import { lovable } from "@/integrations/lovable";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
@@ -113,9 +113,15 @@ export default function Auth() {
         }
         // The database, not the device clock, decides whether the date is valid.
         // Do not place the date in auth metadata, URLs, or browser storage.
-        const validation = await validateSignupDate(dateOfBirth, (date) => supabaseWithLocalTypes.rpc("validate_age_declaration", { _date_of_birth: date }));
-        if (validation !== "valid") {
-          toast.error(validation === "unavailable" ? "We couldn't validate your date of birth. Please try again." : "Enter a valid date of birth that is not in the future.");
+        const preflight = await preflightSignupAge(dateOfBirth, (date) => supabaseWithLocalTypes.rpc("preflight_age_declaration", { _date_of_birth: date }));
+        if (preflight !== "eligible") {
+          toast.error(
+            preflight === "under_13"
+              ? "CareerSourcer accounts are available from age 13. We have not created an account."
+              : preflight === "unavailable"
+              ? "We couldn't validate your date of birth. Please try again."
+              : "Enter a valid date of birth and confirm that you are at least 13.",
+          );
           return;
         }
         const { data, error } = await supabase.auth.signUp({
@@ -133,7 +139,7 @@ export default function Auth() {
         if (data.session) {
           const declaration = await supabaseWithLocalTypes.rpc("declare_age_eligibility", { _date_of_birth: dateOfBirth });
           setDateOfBirth("");
-          if (declaration.error || !declaration.data || !["adult", "underage"].includes(parseAgeEligibility(declaration.data) ?? "")) {
+          if (declaration.error || !declaration.data || !["adult", "teen_13_17", "under_13"].includes(parseAgeEligibility(declaration.data) ?? "")) {
             toast.error("Please complete your age declaration to continue.");
           } else {
             window.dispatchEvent(new Event(AGE_ELIGIBILITY_UPDATED));
@@ -268,7 +274,7 @@ export default function Auth() {
             <label htmlFor="signup-date-of-birth" className="block text-sm font-medium">
               Date of birth
               <input id="signup-date-of-birth" type="date" value={dateOfBirth} onChange={(event) => setDateOfBirth(event.target.value)} autoComplete="bday" required className="mt-2 w-full rounded-xl border border-border bg-input-background px-4 py-3 text-foreground" />
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">For under-18s, we retain the date you turn 18 until the next eligibility check after your birthday; it can reveal your date of birth. For adults, we do not retain a date. This is self-declared, not independently verified.</span>
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">CareerSourcer is for people 13 or older. For under-18s, we retain the date you turn 18 until the next eligibility check after your birthday; it can reveal your date of birth. For adults, we do not retain a date. This declaration is not independent age verification.</span>
             </label>
           )}
           <TypingInput

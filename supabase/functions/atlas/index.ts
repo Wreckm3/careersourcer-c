@@ -30,7 +30,12 @@ import {
 import { classifyAtlasCompletionOperation, routeAtlasRequest } from "../_shared/atlas/credits.ts";
 import { finalMeteredUsage, withMeteredSettlement, type MeteredUsage } from "../_shared/atlas/metering.ts";
 import { checkAtlasLunaInput, ATLAS_BETA_MODEL, ATLAS_MAX_INPUT_TOKENS } from "../_shared/atlas/inputPreflight.ts";
-import { mayUseAtlasProvider } from "../_shared/atlas/ageEligibility.ts";
+import {
+  atlasAccountEligibilityError,
+  atlasProviderEligibilityError,
+  mayUseAtlasAccount,
+  mayUseAtlasProvider,
+} from "../_shared/atlas/ageEligibility.ts";
 import { normalizeAtlasLessonContext } from "../_shared/atlas/learningContext.ts";
 import { MENTOR_STYLES, mentorStyleInstruction } from "../_shared/atlas/mentorStyle.ts";
 import { buildAtlasConversationInstructions, STUDYFLOW_PROACTIVITY } from "../_shared/atlas/mentorProactivity.ts";
@@ -269,6 +274,19 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     const parsed = Request.safeParse(body);
     if (!parsed.success) return json({ error: "Invalid Atlas request." }, 400);
 
+    // Check product onboarding eligibility before any request-rate, credit,
+    // allowance, or metering work. An ineligible request must not consume a
+    // learner quota or be mistaken for a provider failure.
+    const accountEligibility = await db.rpc("get_age_eligibility");
+    if (accountEligibility.error || !mayUseAtlasAccount(accountEligibility.data)) {
+      const explanation = accountEligibility.error
+        ? { code: "AGE_ELIGIBILITY_UNAVAILABLE", error: "Atlas could not confirm age eligibility. Please try again later." }
+        : atlasAccountEligibilityError(accountEligibility.data);
+      return json(explanation, accountEligibility.error ? 503 : 403);
+    }
+    // Resolve provider configuration only after the account gate. This keeps
+    // an eligibility outcome clear even while a provider is unavailable.
+    const provider = getAtlasProviderConfig();
     const [subscriptionResult, founderEntitlementResult, betaEntitlementResult, generationAccessResult] = await Promise.all([
       db
         .from("subscriptions")
@@ -317,6 +335,18 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       );
     }
 
+    if (provider.provider === "groq") {
+      // Provider eligibility is intentionally stricter than ordinary product
+      // onboarding, and still runs before rate, credit, or metering work.
+      const providerEligibility = await db.rpc("get_groq_eligibility");
+      if (providerEligibility.error || !mayUseAtlasProvider(provider.provider, providerEligibility.data)) {
+        const explanation = providerEligibility.error
+          ? { code: "PROVIDER_ELIGIBILITY_UNAVAILABLE", error: "This AI provider could not confirm eligibility. Please try again later." }
+          : atlasProviderEligibilityError(providerEligibility.data);
+        return json(explanation, providerEligibility.error ? 503 : 403);
+      }
+    }
+
     const { data: allowed, error: limitError } = await db.rpc("consume_atlas_request", { _limit: 12 });
     const rateLimit = resolveAtlasRateLimit(allowed, limitError);
     if (rateLimit === "unavailable") {
@@ -353,13 +383,6 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       });
     } catch {
       return json({ error: "Atlas does not have enough credits for this request.", essentialMode: wallet.essential_mode }, 402);
-    }
-    const provider = getAtlasProviderConfig();
-    if (provider.provider === "groq") {
-      const age = await db.rpc("get_age_eligibility");
-      if (age.error || !mayUseAtlasProvider(provider.provider, age.data)) {
-        return json({ error: "An adult age declaration and an independent provider review are required." }, 403);
-      }
     }
     if ((provider.provider !== "openai" && provider.provider !== "groq") ||
       (provider.provider === "openai" && provider.model !== ATLAS_BETA_MODEL) ||

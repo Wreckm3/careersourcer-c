@@ -17,9 +17,10 @@ branch has not changed production settings, secrets, pricing, or data.
   ceiling fail closed.
 - Groq reservations enforce the existing metering snapshot, pricing,
   allowance, emergency shutdown, spending, global quotas, per-account quotas,
-  request idempotency, and shared cooldown. Groq's independent adult review
+  request idempotency, and shared cooldown. Groq's independent adult assurance
   and the existing age declaration are both checked at reservation and again
-  immediately before dispatch.
+  immediately before dispatch. A self-declaration, Google identity, Founder
+  entitlement, or terms acknowledgement cannot satisfy the provider gate.
 - The server derives operation completion allowances: conversation 700,
   curriculum guidance and StudyFlow assessment 1,000, roadmap generation and
   revision 2,000. The same cap is used for input preflight, quota reservation,
@@ -56,9 +57,12 @@ Before any activation, an authorized rollout must independently confirm:
 1. The specific Groq account's plan, current model availability, rate limits,
    pricing, billing method, and spend controls.
 2. Privacy, retention, provider terms, and the approved adult-only data
-   handling policy. Self-declared adult status is not independent verification;
-   the request also requires a current `adult_18_plus` operator review in
-   `eligibility_private.account_reviews`.
+   handling policy. Self-declared adult status is not independent verification.
+   The request currently requires a live `adult_18_plus` legacy operator
+   review in `eligibility_private.account_reviews`. The forward age-assurance
+   migration can replace that only after an independent method has been
+   separately reviewed, marked active, and supplied an opaque assertion; it
+   seeds neither a method nor an assertion and does not authorise activation.
 3. Verified per-token rates and a conservative input ceiling, recorded in
    `atlas_verified_metering_rates`. There are intentionally no seed rates.
 4. Synthetic integration tests, isolated database CI, and an authorized adult
@@ -69,6 +73,15 @@ evidence with `atlas_groq_set_compliance`; that function does not itself enable
 generation. A separately approved operator must then enable the existing
 `atlas_groq_limit_config.enabled` gate and set the server-side provider
 configuration. Keep the existing emergency shutdown available.
+
+The current [Groq Services Agreement](https://console.groq.com/docs/legal/services-agreement)
+(reviewed 6 December 2026) states that Cloud Services are not for consumer use
+and requires a user to be at least 18. Section 6.3 prohibits use that violates
+Groq's acceptable-use policy and other listed restrictions; sections 6.1-6.2
+require the customer to comply with the agreement and obtain necessary notices
+and consents for submitted data. This branch retains independent adult
+assurance as an additional CareerSourcer safeguard; it does not change the
+default-off state, record a compliance approval, or enable generation.
 
 Rollback is to set the Groq `enabled` gate false, restore the existing
 OpenAI provider/model environment, and then remove the Groq server secret after

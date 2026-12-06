@@ -1,31 +1,82 @@
 import type { Json } from "@/integrations/supabase/types";
 
-export type AgeEligibilityStatus = "unknown" | "underage" | "adult";
+export type AgeEligibilityStatus = "unknown" | "under_13" | "teen_13_17" | "adult";
+export type AccountOnboardingStatus =
+  | "age_declaration_required"
+  | "minimum_age_not_met"
+  | "teen_guardian_consent_required"
+  | "teen_eligible"
+  | "adult_eligible"
+  | "additional_verification_required";
+
+const ageStatuses: ReadonlySet<string> = new Set([
+  "unknown",
+  "under_13",
+  "teen_13_17",
+  "adult",
+]);
+
+const onboardingStatuses: ReadonlySet<string> = new Set([
+  "age_declaration_required",
+  "minimum_age_not_met",
+  "teen_guardian_consent_required",
+  "teen_eligible",
+  "adult_eligible",
+  "additional_verification_required",
+]);
+
+type EligibilityRecord = Record<string, Json | undefined>;
+
+function asEligibilityRecord(value: Json): EligibilityRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as EligibilityRecord
+    : null;
+}
 
 /** Reject malformed server data instead of treating it as an eligible account. */
 export function parseAgeEligibility(value: Json): AgeEligibilityStatus | null {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const status = value.status;
-  return status === "unknown" || status === "underage" || status === "adult" ? status : null;
+  const record = asEligibilityRecord(value);
+  const status = record?.status;
+  return typeof status === "string" && ageStatuses.has(status) ? status as AgeEligibilityStatus : null;
+}
+
+/** Product onboarding has a separate, safer meaning from provider assurance. */
+export function parseAccountOnboardingStatus(value: Json): AccountOnboardingStatus | null {
+  const record = asEligibilityRecord(value);
+  const status = record?.onboarding_status;
+  return typeof status === "string" && onboardingStatuses.has(status)
+    ? status as AccountOnboardingStatus
+    : null;
 }
 
 export const AGE_ELIGIBILITY_UPDATED = "careersourcer:age-eligibility-updated";
 
-export function shouldRequireAgeDeclaration(authLoading: boolean, userId: string | null, status: AgeEligibilityStatus | "loading" | "error", pathname: string): boolean {
+export function shouldRequireAgeDeclaration(
+  authLoading: boolean,
+  userId: string | null,
+  status: AccountOnboardingStatus | "loading" | "error",
+  pathname: string,
+): boolean {
   return !authLoading && !!userId && pathname !== "/auth/callback" && pathname !== "/reset-password" &&
-    (status === "loading" || status === "unknown" || status === "error");
+    status !== "adult_eligible" && status !== "teen_eligible";
 }
 
-/** A valid-looking local date is insufficient; the server checks its current date. */
-export async function validateSignupDate(
+export type SignupAgePreflight = "eligible" | "under_13" | "invalid" | "unavailable";
+
+/** A valid-looking local date is insufficient; the server checks both date and 13+ minimum. */
+export async function preflightSignupAge(
   dateOfBirth: string,
-  validate: (date: string) => PromiseLike<{ data: boolean | null; error: unknown }>,
-): Promise<"valid" | "invalid" | "unavailable"> {
+  preflight: (date: string) => PromiseLike<{ data: Json | null; error: unknown }>,
+): Promise<SignupAgePreflight> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateOfBirth)) return "invalid";
   try {
-    const result = await validate(dateOfBirth);
+    const result = await preflight(dateOfBirth);
     if (result.error) return "unavailable";
-    return result.data === true ? "valid" : result.data === false ? "invalid" : "unavailable";
+    const record = result.data === null ? null : asEligibilityRecord(result.data);
+    const status = record?.status;
+    return status === "eligible" || status === "under_13" || status === "invalid"
+      ? status
+      : "unavailable";
   } catch {
     return "unavailable";
   }

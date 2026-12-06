@@ -24,7 +24,7 @@ SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-00000000000
 UPDATE eligibility_private.account_reviews SET decision='approved'
 WHERE user_id='ce000000-0000-4000-8000-000000000001';
 UPDATE eligibility_private.age_declarations
-SET status='underage',adult_eligible_on=(now() AT TIME ZONE 'UTC')::date + 30
+SET status='teen_13_17',adult_eligible_on=(now() AT TIME ZONE 'UTC')::date + 30
 WHERE user_id='ce000000-0000-4000-8000-000000000001';
 SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','self-declared-underage',1,100,200,'free')->>'reason','age_eligibility_required','verified adult review cannot override an underage declaration');
 DELETE FROM eligibility_private.age_declarations WHERE user_id='ce000000-0000-4000-8000-000000000001';

@@ -246,7 +246,15 @@ type LocalFunctions = {
     Args: Record<PropertyKey, never>;
     Returns: Json;
   };
+  get_groq_eligibility: {
+    Args: Record<PropertyKey, never>;
+    Returns: Json;
+  };
   declare_age_eligibility: {
+    Args: { _date_of_birth: string };
+    Returns: Json;
+  };
+  preflight_age_declaration: {
     Args: { _date_of_birth: string };
     Returns: Json;
   };
