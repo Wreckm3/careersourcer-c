@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(26);
+SELECT plan(27);
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at) VALUES
 ('de000000-0000-4000-8000-000000000091','00000000-0000-0000-0000-000000000000','authenticated','authenticated','eligibility-a@example.test','',now(),'{}','{}',now(),now()),
 ('de000000-0000-4000-8000-000000000092','00000000-0000-0000-0000-000000000000','authenticated','authenticated','eligibility-b@example.test','',now(),'{}','{}',now(),now());
@@ -28,6 +28,7 @@ SET LOCAL ROLE authenticated;
 SELECT is(eligibility_private.current_account_reviewed(),false,'unreviewed account denied');
 SELECT throws_ok($$insert into public.account_terms_acceptances(version) values ('fixture-v1')$$,'42501',NULL,'unreviewed account cannot acknowledge');
 RESET ROLE;
+INSERT INTO eligibility_private.age_declarations(user_id,status) VALUES ('de000000-0000-4000-8000-000000000091','adult');
 INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref) VALUES ('de000000-0000-4000-8000-000000000091','adult_18_plus','approved',now(),now()+interval '30 days','fixture_ref');
 SET LOCAL ROLE authenticated;
 SELECT is(eligibility_private.current_account_reviewed(),true,'operator-reviewed account is eligible');
@@ -42,6 +43,10 @@ SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000092'
 SELECT set_config('request.jwt.claims','{"sub":"de000000-0000-4000-8000-000000000092","role":"authenticated","is_anonymous":false}',true);
 SET LOCAL ROLE authenticated;
 SELECT is((SELECT count(*) FROM public.account_terms_acceptances),0::bigint,'other account cannot read acknowledgement');
+RESET ROLE;
+INSERT INTO eligibility_private.age_declarations(user_id,status) VALUES ('de000000-0000-4000-8000-000000000092','adult');
+SET LOCAL ROLE authenticated;
+SELECT lives_ok($$insert into public.account_terms_acceptances(version) values ('fixture-v1')$$,'adult declaration can acknowledge published terms without a routine manual adult review');
 RESET ROLE;
 UPDATE public.terms_versions SET retired_at=now() WHERE version='fixture-v1';
 SET LOCAL ROLE authenticated;

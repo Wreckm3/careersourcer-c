@@ -218,6 +218,12 @@ Deno.test({
       } : null;
     };
 
+    const readRateUsage = async (userId: string) => Number((await executeSql(`
+      SELECT COALESCE(request_count, 0)
+      FROM public.atlas_request_windows
+      WHERE user_id=${quote(userId)};
+    `)).trim() || "0");
+
     const readStudyFlowState = async () => {
       const row = (await executeSql(`
         SELECT jsonb_build_object(
@@ -270,7 +276,7 @@ Deno.test({
         INSERT INTO public.atlas_beta_access(user_id,granted_by,expires_at,credit_allowance)
           VALUES (${quote(ids.beta)},${quote(ids.grantor)},now()+interval '30 days',1000);
         INSERT INTO eligibility_private.age_declarations(user_id,status)
-          VALUES (${quote(ids.beta)},'adult');
+          VALUES (${quote(ids.beta)},'adult'), (${quote(ids.uninvited)},'adult');
         INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref)
           VALUES (${quote(ids.beta)},'adult_18_plus','approved',now(),now()+interval '1 day','synthetic-handler-test');
         INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
@@ -446,26 +452,43 @@ Deno.test({
       }
       const callsBeforeBlocked = providerCalls;
       const blocked = await request(uninvitedToken, crypto.randomUUID());
-      if (blocked.status !== 403 || providerCalls !== callsBeforeBlocked) {
+      if (blocked.status !== 403 || providerCalls !== callsBeforeBlocked || !(await blocked.text()).includes("closed-pilot")) {
         throw new Error("Closed-pilot mode did not block an uninvited free account before provider dispatch");
       }
 
       await executeSql(`UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
-        UPDATE eligibility_private.age_declarations SET status='underage',
+        DELETE FROM eligibility_private.account_reviews WHERE user_id=${quote(ids.beta)};
+        UPDATE eligibility_private.age_declarations SET status='teen_13_17',
           adult_eligible_on=(now() AT TIME ZONE 'UTC')::date + 30 WHERE user_id=${quote(ids.beta)};`);
+      const rateBeforeTeenBlock = await readRateUsage(ids.beta);
       const underage = await request(betaToken, crypto.randomUUID());
-      if (underage.status !== 403 || providerCalls !== callsBeforeBlocked) {
-        throw new Error("An underage declaration bypassed provider eligibility");
+      if (underage.status !== 403 || providerCalls !== callsBeforeBlocked ||
+        !(await underage.text()).includes("GUARDIAN_CONSENT_REQUIRED") ||
+        await readRateUsage(ids.beta) !== rateBeforeTeenBlock) {
+        throw new Error("A teen without verified guardian consent bypassed account eligibility");
       }
 
       await executeSql(`DELETE FROM eligibility_private.age_declarations WHERE user_id=${quote(ids.beta)};`);
+      const rateBeforeUnknownBlock = await readRateUsage(ids.beta);
       const unknownAge = await request(betaToken, crypto.randomUUID());
-      if (unknownAge.status !== 403 || providerCalls !== callsBeforeBlocked) {
+      if (unknownAge.status !== 403 || providerCalls !== callsBeforeBlocked ||
+        !(await unknownAge.text()).includes("AGE_DECLARATION_REQUIRED") ||
+        await readRateUsage(ids.beta) !== rateBeforeUnknownBlock) {
         throw new Error("An unknown age bypassed provider eligibility");
       }
 
       await executeSql(`INSERT INTO eligibility_private.age_declarations(user_id,status)
-        VALUES (${quote(ids.beta)},'adult');
+        VALUES (${quote(ids.beta)},'adult');`);
+      const rateBeforeAssuranceBlock = await readRateUsage(ids.beta);
+      const missingAssurance = await request(betaToken, crypto.randomUUID());
+      if (missingAssurance.status !== 403 || providerCalls !== callsBeforeBlocked ||
+        !(await missingAssurance.text()).includes("INDEPENDENT_ADULT_ASSURANCE_REQUIRED") ||
+        await readRateUsage(ids.beta) !== rateBeforeAssuranceBlock) {
+        throw new Error("An adult declaration without independent assurance reached the provider or rate limiter");
+      }
+
+      await executeSql(`INSERT INTO eligibility_private.account_reviews(user_id,age_band,decision,reviewed_at,valid_until,evidence_ref)
+        VALUES (${quote(ids.beta)},'adult_18_plus','approved',now(),now()+interval '1 day','synthetic-handler-restored');
         UPDATE public.atlas_financial_controls SET emergency_shutdown=true WHERE id=1;`);
       const shutdown = await request(betaToken, crypto.randomUUID());
       if (shutdown.status !== 503 || providerCalls !== callsBeforeBlocked) {
