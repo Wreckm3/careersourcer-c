@@ -149,7 +149,7 @@ export async function saveAtlasStudyProfile(userId: string, profile: AtlasStudyP
   if (error) throw error;
 }
 
-async function postAtlasStudyFlow(body: Record<string, unknown>) {
+async function postAtlasStudyFlow(body: Record<string, unknown>, requestId: string) {
   const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
   if (sessionError) throw sessionError;
   const token = sessionData.session?.access_token;
@@ -162,9 +162,7 @@ async function postAtlasStudyFlow(body: Record<string, unknown>) {
       Authorization: `Bearer ${token}`,
       apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
     },
-    // The server uses this idempotency key for the financial reservation. A
-    // caller that implements a transport retry can retain and reuse it.
-    body: JSON.stringify({ ...body, requestId: crypto.randomUUID() }),
+    body: JSON.stringify({ ...body, requestId }),
   });
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
@@ -180,6 +178,7 @@ async function postAtlasStudyFlow(body: Record<string, unknown>) {
 export async function generateAtlasStudyFlow(
   operation: "generate" | "revise",
   instruction: string,
+  requestId: string = crypto.randomUUID(),
 ): Promise<{ message: string; proposal: AtlasStudyFlowRoadmap; proposalId: string }> {
   const result = await postAtlasStudyFlow({
     messages: [{ role: "user", content: instruction.slice(0, 1200) }],
@@ -187,7 +186,7 @@ export async function generateAtlasStudyFlow(
     feature: "mentorship",
     studyFlowOperation: operation,
     studyFlowInstruction: instruction.slice(0, 1200),
-  });
+  }, requestId);
   const proposal = parseAtlasStudyFlowRoadmap(result.proposal);
   if (!proposal || typeof result.message !== "string" || typeof result.proposalId !== "string") {
     throw new Error("Atlas returned a StudyFlow that did not pass validation.");
@@ -195,14 +194,14 @@ export async function generateAtlasStudyFlow(
   return { message: result.message, proposal, proposalId: result.proposalId };
 }
 
-export async function assessAtlasStudyFlowEvidence(evidenceId: string) {
+export async function assessAtlasStudyFlowEvidence(evidenceId: string, requestId: string = crypto.randomUUID()) {
   const result = await postAtlasStudyFlow({
     messages: [{ role: "user", content: "Assess my submitted evidence against the saved lesson criteria." }],
     lessonContext: null,
     feature: "mentorship",
     studyFlowOperation: "assess",
     studyFlowEvidenceId: evidenceId,
-  });
+  }, requestId);
   const assessment = atlasStudyFlowAssessmentSchema.safeParse(result.assessment);
   if (!assessment.success || typeof result.message !== "string" || typeof result.assessmentId !== "string") {
     throw new Error("Atlas returned assessment feedback that did not pass validation.");

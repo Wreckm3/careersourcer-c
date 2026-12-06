@@ -42,6 +42,7 @@ test("the dispatch boundary blocks unverified requests before any provider call"
     onUsage: () => assert.fail("blocked requests cannot report provider usage"),
     onFailure: () => assert.fail("blocked requests cannot observe provider failures"),
     onCooldown: async () => assert.fail("blocked requests cannot set provider cooldown"),
+    onRelease: async () => assert.fail("blocked requests cannot release a latch"),
     fetchImpl: async () => {
       fetchCalls++;
       return new Response();
@@ -68,6 +69,7 @@ test("the dispatch boundary normalizes a real streamed completion and its usage"
   const usage: unknown[] = [];
   const responseIds: string[] = [];
   let dispatched = false;
+  let releases = 0;
   const result = await dispatchGroqAtlasRequest({
     config: config(),
     body,
@@ -78,6 +80,7 @@ test("the dispatch boundary normalizes a real streamed completion and its usage"
     onUsage: (value) => usage.push(value),
     onFailure: () => assert.fail("successful synthetic stream cannot fail"),
     onCooldown: async () => assert.fail("successful synthetic stream cannot cool down"),
+    onRelease: async () => { releases++; },
     fetchImpl: async () => new Response(streamBody, { headers: { "content-type": "text/event-stream" } }),
   });
   assert.equal(dispatched, true);
@@ -85,6 +88,7 @@ test("the dispatch boundary normalizes a real streamed completion and its usage"
   if (result.kind !== "stream") return;
   const normalized = await new Response(result.body).text();
   await result.waitForProviderPersistence();
+  assert.equal(releases, 1);
   assert.match(normalized, /Synthetic answer/);
   assert.match(normalized, /"reasoning_tokens":3/);
   assert.equal(usage.length, 1);
@@ -111,6 +115,7 @@ test("strict StudyFlow uses the non-streaming schema path and retains usage", as
     onUsage: (value) => usage.push(value),
     onFailure: () => assert.fail("successful structured response cannot fail"),
     onCooldown: async () => assert.fail("successful structured response cannot cool down"),
+    onRelease: async () => undefined,
     fetchImpl: async (_url, init) => {
       sent.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return new Response(JSON.stringify({
@@ -140,6 +145,7 @@ test("provider 429 sets a shared bounded cooldown and preserves Retry-After", as
     onUsage: () => undefined,
     onFailure: () => undefined,
     onCooldown: async (seconds) => { cooldowns.push(seconds); },
+    onRelease: async () => assert.fail("429 must persist a cooldown"),
     fetchImpl: async () => new Response('{"error":{"code":"rate_limit"}}', {
       status: 429,
       headers: { "retry-after": "13" },
@@ -148,6 +154,49 @@ test("provider 429 sets a shared bounded cooldown and preserves Retry-After", as
   assert.equal(result.kind, "http_error");
   assert.deepEqual(cooldowns, [13]);
   if (result.kind === "http_error") assert.equal(result.retryAfter, 13);
+});
+
+test("failed cooldown persistence never calls the release path", async () => {
+  let released = false;
+  await assert.rejects(() => dispatchGroqAtlasRequest({
+    config: config(), body, structuredOutput: null,
+    authorize: async () => true,
+    markDispatched: () => undefined,
+    onResponseId: async () => undefined,
+    onUsage: () => undefined,
+    onFailure: () => undefined,
+    onCooldown: async () => { throw new Error("synthetic database outage"); },
+    onRelease: async () => { released = true; },
+    fetchImpl: async () => new Response("{}", { status: 429 }),
+  }), /synthetic database outage/);
+  assert.equal(released, false);
+});
+
+test("streamed provider rate limits are sanitized and set the shared cooldown", async () => {
+  const cooldowns: number[] = [];
+  const failures: string[] = [];
+  const result = await dispatchGroqAtlasRequest({
+    config: config(), body, structuredOutput: null,
+    authorize: async () => true,
+    markDispatched: () => undefined,
+    onResponseId: async () => undefined,
+    onUsage: () => assert.fail("provider error cannot report final usage"),
+    onFailure: (failure) => failures.push(failure.category),
+    onCooldown: async (seconds) => { cooldowns.push(seconds); },
+    onRelease: async () => assert.fail("stream rate limit must persist a cooldown"),
+    fetchImpl: async () => new Response(
+      'data: {"error":{"code":"rate_limit_exceeded","message":"private learner text"}}\n\ndata: [DONE]\n\n',
+      { headers: { "content-type": "text/event-stream" } },
+    ),
+  });
+  assert.equal(result.kind, "stream");
+  if (result.kind !== "stream") return;
+  const output = await new Response(result.body).text();
+  await result.waitForProviderPersistence();
+  assert.deepEqual(failures, ["rate_limit"]);
+  assert.deepEqual(cooldowns, [60]);
+  assert.match(output, /"code":"rate_limit"/);
+  assert.doesNotMatch(output, /private learner text|\[DONE\]/);
 });
 
 test("an interrupted generation does not report a billable final usage record", async () => {
@@ -162,6 +211,7 @@ test("an interrupted generation does not report a billable final usage record", 
     onUsage: () => assert.fail("incomplete stream has no final metered usage"),
     onFailure: () => undefined,
     onCooldown: async () => undefined,
+    onRelease: async () => assert.fail("interrupted streams keep the latch held"),
     fetchImpl: async () => new Response(
       'data: {"id":"synthetic-interrupted-id","model":"openai/gpt-oss-120b","choices":[{"index":0,"delta":{"content":"partial"},"finish_reason":null}]}\n\n',
       {

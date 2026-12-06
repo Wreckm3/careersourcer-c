@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(35);
+SELECT plan(40);
 INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES ('ce000000-0000-4000-8000-000000000001','00000000-0000-0000-0000-000000000000','authenticated','authenticated','groq-limit-fixture@example.test','',now(),'{}','{}',now(),now());
 INSERT INTO public.founder_atlas_entitlements(user_id) VALUES ('ce000000-0000-4000-8000-000000000001');
@@ -83,6 +83,14 @@ SELECT is(public.atlas_settle_groq_metered_request(
   true,NULL,NULL,NULL,NULL,'chatcmpl-groq-reconcile-001')->>'status','uncertain','interrupted output remains reserved until provider reconciliation');
 UPDATE public.atlas_usage_requests SET created_at=now()-interval '15 minutes'
 WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation';
+SELECT throws_ok(
+  $$SELECT public.atlas_reconcile_groq_metered_request(
+    (SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation'),
+    'priced',false,'fixture-verified-groq-usage',100,10,50,5,'chatcmpl-groq-wrong-id')$$,
+  'P0001','GROQ_RESPONSE_ID_MISMATCH','reconciliation rejects a different observed provider ID');
+SELECT is((SELECT provider_response_id FROM public.atlas_metering_snapshots WHERE request_uuid=(
+  SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation')),
+  'chatcmpl-groq-reconcile-001','failed reconciliation preserves the observed provider ID');
 SELECT is(public.atlas_reconcile_groq_metered_request(
   (SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation'),
   'priced',false,'fixture-verified-groq-usage',100,10,50,5,'chatcmpl-groq-reconcile-001')->>'reasoning_tokens','5','manual reconciliation prices Groq output and preserves reasoning subset');
@@ -90,6 +98,16 @@ SELECT is((SELECT reasoning_tokens FROM public.atlas_usage_requests
   WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation'),5,'reconciled reasoning token count is audited on usage row');
 SELECT is((SELECT count(*) FROM public.atlas_request_reconciliations
   WHERE request_uuid=(SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconciliation')),1::bigint,'Groq reconciliation uses the existing unique audit record');
+SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','reconcile-unknown-id',1,100,200,'free')->>'reserved','true','reconciliation fixture without a response ID reserves');
+SELECT public.atlas_settle_groq_metered_request((SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconcile-unknown-id'),true,NULL,NULL,NULL,NULL,NULL);
+UPDATE public.atlas_usage_requests SET created_at=now()-interval '15 minutes'
+WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconcile-unknown-id';
+SELECT is(public.atlas_reconcile_groq_metered_request(
+  (SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconcile-unknown-id'),
+  'priced',false,'fixture-verified-groq-usage',100,10,50,5,'chatcmpl-groq-later-id')->>'reconciled','true','independently verified ID can reconcile when no ID was captured');
+SELECT is((SELECT provider_response_id FROM public.atlas_metering_snapshots WHERE request_uuid=(
+  SELECT id FROM public.atlas_usage_requests WHERE user_id='ce000000-0000-4000-8000-000000000001' AND request_id='reconcile-unknown-id')),
+  'chatcmpl-groq-later-id','later verified provider ID is recorded');
 SELECT public.atlas_groq_cooldown(30);
 SELECT is(public.atlas_reserve_groq_request('ce000000-0000-4000-8000-000000000001','cooldown',1,10,10,'free')->>'reason','provider_cooldown','provider cooldown blocks dispatch');
 SELECT ok((SELECT cooldown_until > clock_timestamp() FROM public.atlas_groq_limit_config WHERE id=1),'cooldown persists globally');

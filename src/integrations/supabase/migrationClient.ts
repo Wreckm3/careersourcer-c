@@ -234,6 +234,14 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  atlas_my_operations: {
+    Args: Record<PropertyKey, never>;
+    Returns: { operation_id: string; kind: string; created_at: string; accounting_status: string }[];
+  };
+  atlas_my_operation: {
+    Args: { _operation_id: string };
+    Returns: { operation_id: string; kind: string; created_at: string; accounting_status: string }[];
+  };
   get_age_eligibility: {
     Args: Record<PropertyKey, never>;
     Returns: Json;

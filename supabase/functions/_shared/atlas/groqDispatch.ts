@@ -20,6 +20,8 @@ type GroqDispatchInput = {
   onUsage: (usage: MeteredUsage) => void;
   onFailure: (failure: AtlasProviderFailure) => void;
   onCooldown: (seconds: number) => Promise<void>;
+  /** Releases the durable dispatch latch only after a known non-rate-limited response. */
+  onRelease: () => Promise<void>;
   fetchImpl?: typeof fetch;
 };
 
@@ -66,11 +68,13 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
         ? parseAtlasRetryAfterSeconds(result.response.headers.get("retry-after"))
         : null;
       if (retryAfter !== null) await input.onCooldown(retryAfter);
+      else await input.onRelease();
       return { kind: "http_error", response: result.response, retryAfter };
     }
     if (result.responseId) await input.onResponseId(result.responseId);
     const usage = meteredUsage(result.usage);
     if (usage) input.onUsage(usage);
+    if (result.kind === "complete" || result.responseId && usage) await input.onRelease();
     return result.kind === "complete" && usage
       ? { kind: "structured", outputText: result.outputText, usage }
       : { kind: "incomplete", usage };
@@ -82,6 +86,7 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
       ? parseAtlasRetryAfterSeconds(response.headers.get("retry-after"))
       : null;
     if (retryAfter !== null) await input.onCooldown(retryAfter);
+    else await input.onRelease();
     return { kind: "http_error", response, retryAfter };
   }
   if (!response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
@@ -92,10 +97,14 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
   let cooldownUpdate: Promise<void> | null = null;
   let metadataPersistence: Promise<void> | null = null;
   let metadataPersistenceFailed = false;
+  let completed = false;
+  let failureObserved = false;
+  let cleanEnd = false;
   const body = observeAtlasProviderSseStream(
     response.body,
     response.status,
     (failure) => {
+      failureObserved = true;
       input.onFailure(failure);
       if (failure.category === "rate_limit") cooldownUpdate ??= input.onCooldown(GROQ_DEFAULT_COOLDOWN_SECONDS);
     },
@@ -103,6 +112,7 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
     (payload) => {
       if (payload && typeof payload === "object" && !Array.isArray(payload)) {
         const event = payload as Record<string, unknown>;
+        if (event.type === "response.completed") completed = true;
         const response = event.response;
         const responseId = typeof event.id === "string"
           ? event.id
@@ -120,12 +130,24 @@ export async function dispatchGroqAtlasRequest(input: GroqDispatchInput): Promis
       if (usage) input.onUsage(usage);
     },
   );
+  const reader = body.getReader();
+  const guardedBody = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const chunk = await reader.read();
+        if (chunk.done) { cleanEnd = true; controller.close(); }
+        else controller.enqueue(chunk.value);
+      } catch (error) { controller.error(error); }
+    },
+    cancel(reason) { return reader.cancel(reason); },
+  });
   return {
     kind: "stream",
-    body,
+    body: guardedBody,
     waitForProviderPersistence: async () => {
       await Promise.all([cooldownUpdate, metadataPersistence]);
       if (metadataPersistenceFailed) throw new Error("Groq provider response reference was not recorded.");
+      if (cleanEnd && completed && !failureObserved) await input.onRelease();
     },
   };
 }

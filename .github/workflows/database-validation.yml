@@ -184,7 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v psql >/dev/null || { echo "PostgreSQL client is required for concurrency tests."; exit 1; }
-          npx tsx --test tests/atlas-trusted-assessment-concurrency.test.ts tests/atlas-allowance-concurrency.test.ts 2>&1 | tee /tmp/atlas-concurrency.log
+          npx tsx --test tests/atlas-trusted-assessment-concurrency.test.ts tests/atlas-allowance-concurrency.test.ts tests/atlas-operation-concurrency.test.ts 2>&1 | tee /tmp/atlas-concurrency.log
           if grep -Eiq '# SKIP|# skipped [1-9][0-9]*|# tests 0' /tmp/atlas-concurrency.log; then
             echo "Required trusted assessment concurrency tests were skipped."
             exit 1
@@ -195,7 +195,7 @@ jobs:
         run: npx tsx --test tests/stripe-webhook.test.ts tests/mpesa-payment.test.ts tests/atlas-credit.test.ts tests/atlas-core.test.ts tests/atlas-mastery-recovery.test.ts tests/atlas-opportunity.test.ts tests/atlas-founder-controls.test.ts tests/atlas-research.test.ts tests/atlas-research-catalog.test.ts tests/atlas-research-service.test.ts tests/atlas-research-client.test.ts tests/atlas-mentor-style.test.ts tests/atlas-team-brief.test.ts tests/mpesa-checkout-guard.test.ts tests/atlas-web-learning-pilot.test.ts tests/atlas-learning-engine.test.ts tests/atlas-studyflow-learning.test.ts tests/atlas-trusted-assessment.test.ts tests/atlas-curriculum-mastery-display.test.ts tests/atlas-adaptive-recovery.test.ts tests/atlas-expanded-learning.test.ts tests/atlas-studyflow-scope.test.ts tests/atlas-mentor-proactivity.test.ts tests/atlas-native-learning.test.ts
 
       - name: Run Groq adapter tests
-        run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts tests/atlas-groq-tokenizer.test.ts tests/atlas-groq-dispatch.test.ts tests/atlas-studyflow-strict-schema.test.ts
+        run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts tests/atlas-groq-tokenizer.test.ts tests/atlas-groq-dispatch.test.ts tests/atlas-groq-quota-feasibility.test.ts tests/atlas-studyflow-strict-schema.test.ts tests/atlas-request-identity.test.ts tests/atlas-operation-identity.test.ts
 
       - name: Check Atlas Edge Function deployment dependencies
         run: deno check --frozen --config supabase/functions/atlas/deno.json supabase/functions/atlas/index.ts
