@@ -1,0 +1,254 @@
+-- Proposed, restricted pilot policy. Not proof of independently verified age.
+-- The alternative path is available only to confirmed-email, expressly invited
+-- adult-declared beta accounts without any existing review record. Known or
+-- conflicting review information is never overwritten or ignored.
+CREATE FUNCTION eligibility_private.groq_declared_pilot_adult_for(_user_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF _user_id IS NULL OR eligibility_private.age_status_for(_user_id) <> 'adult' THEN
+    RETURN false;
+  END IF;
+  PERFORM 1 FROM eligibility_private.account_reviews WHERE user_id = _user_id FOR SHARE;
+  IF FOUND THEN RETURN false; END IF;
+  PERFORM 1 FROM public.atlas_beta_pilot_settings
+    WHERE setting_id = 'atlas' AND closed_pilot = true FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  PERFORM 1 FROM auth.users WHERE id = _user_id AND email_confirmed_at IS NOT NULL FOR SHARE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF public.has_role(_user_id,'admin') THEN RETURN false; END IF;
+  PERFORM 1 FROM public.atlas_beta_access
+    WHERE user_id = _user_id AND revoked_at IS NULL
+      AND expires_at > pg_catalog.clock_timestamp() FOR SHARE;
+  RETURN FOUND;
+END;
+$$;
+REVOKE ALL ON FUNCTION eligibility_private.groq_declared_pilot_adult_for(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- Do not inherit the previous independent-adult-only operational approval.
+-- A revised assessment and approval must precede a production rollout.
+UPDATE public.atlas_groq_limit_config
+SET compliance_enabled = false
+WHERE id = 1;
+
+CREATE OR REPLACE FUNCTION public.atlas_reserve_groq_request(
+  _user_id uuid,
+  _request_id text,
+  _credits integer,
+  _max_output integer,
+  _input_token_bound integer,
+  _required_tier public.subscription_tier
+) RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  cfg public.atlas_groq_limit_config%ROWTYPE;
+  rate public.atlas_verified_metering_rates%ROWTYPE;
+  existing public.atlas_usage_requests%ROWTYPE;
+  result jsonb;
+  minute_requests bigint;
+  day_requests bigint;
+  minute_tokens bigint;
+  day_tokens bigint;
+  account_minute_requests bigint;
+  account_day_requests bigint;
+  account_minute_tokens bigint;
+  account_day_tokens bigint;
+  requested_tokens bigint;
+  captured_at timestamptz;
+BEGIN
+  IF _user_id IS NULL OR NULLIF(_request_id, '') IS NULL
+    OR pg_catalog.length(_request_id) > 120
+    OR _credits IS NULL OR _credits <= 0
+    OR _input_token_bound IS NULL OR _input_token_bound NOT BETWEEN 1 AND 131072
+    OR _max_output IS NULL OR _max_output NOT BETWEEN 1 AND 16000
+    OR _input_token_bound::bigint + _max_output::bigint > 131072
+    OR _required_tier IS NULL THEN
+    RAISE EXCEPTION 'INVALID_GROQ_RESERVATION';
+  END IF;
+  requested_tokens := _input_token_bound::bigint + _max_output::bigint;
+
+  SELECT * INTO cfg FROM public.atlas_groq_limit_config WHERE id = 1 FOR UPDATE;
+  captured_at := pg_catalog.clock_timestamp();
+  IF NOT FOUND OR NOT cfg.enabled OR NOT cfg.compliance_enabled
+    OR cfg.provider_terms_reviewed_at IS NULL OR cfg.retention_reviewed_at IS NULL
+    OR cfg.verified_adult_policy_reviewed_at IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.provider_terms_evidence_ref), '') IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.retention_evidence_ref), '') IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.verified_adult_policy_evidence_ref), '') IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'groq_disabled');
+  END IF;
+
+  IF NOT eligibility_private.groq_verified_adult_for(_user_id)
+    AND NOT eligibility_private.groq_declared_pilot_adult_for(_user_id) THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'provider_eligibility_required');
+  END IF;
+
+  SELECT * INTO existing
+  FROM public.atlas_usage_requests
+  WHERE user_id = _user_id AND request_id = _request_id
+  FOR UPDATE;
+  IF FOUND THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'duplicate', true, 'request_uuid', existing.id);
+  END IF;
+  IF cfg.cooldown_until > captured_at THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'provider_cooldown',
+      'retry_after', pg_catalog.ceil(EXTRACT(epoch FROM cfg.cooldown_until - captured_at))::integer);
+  END IF;
+
+  SELECT * INTO rate
+  FROM public.atlas_verified_metering_rates
+  WHERE model = 'openai/gpt-oss-120b' AND verified_until > captured_at
+  FOR SHARE;
+  IF NOT FOUND OR rate.input_rate <= 0 OR rate.cached_rate <= 0 OR rate.output_rate <= 0 THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'pricing_unavailable');
+  END IF;
+  IF _input_token_bound > rate.input_token_ceiling THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'input_too_large');
+  END IF;
+
+  SELECT
+    count(*) FILTER (WHERE reservation.created_at > captured_at - interval '1 minute'),
+    count(*),
+    COALESCE(sum(reservation.reserved_tokens) FILTER (WHERE reservation.created_at > captured_at - interval '1 minute'), 0),
+    COALESCE(sum(reservation.reserved_tokens), 0)
+  INTO minute_requests, day_requests, minute_tokens, day_tokens
+  FROM public.atlas_groq_rate_reservations AS reservation
+  WHERE reservation.created_at > captured_at - interval '24 hours';
+
+  SELECT
+    count(*) FILTER (WHERE reservation.created_at > captured_at - interval '1 minute'),
+    count(*),
+    COALESCE(sum(reservation.reserved_tokens) FILTER (WHERE reservation.created_at > captured_at - interval '1 minute'), 0),
+    COALESCE(sum(reservation.reserved_tokens), 0)
+  INTO account_minute_requests, account_day_requests, account_minute_tokens, account_day_tokens
+  FROM public.atlas_groq_rate_reservations AS reservation
+  JOIN public.atlas_usage_requests AS request ON request.id = reservation.request_uuid
+  WHERE request.user_id = _user_id
+    AND reservation.created_at > captured_at - interval '24 hours';
+
+  IF minute_requests + 1 > cfg.requests_per_minute
+    OR day_requests + 1 > cfg.requests_per_day
+    OR minute_tokens + requested_tokens > cfg.tokens_per_minute
+    OR day_tokens + requested_tokens > cfg.tokens_per_day
+    OR account_minute_requests + 1 > cfg.account_requests_per_minute
+    OR account_day_requests + 1 > cfg.account_requests_per_day
+    OR account_minute_tokens + requested_tokens > cfg.account_tokens_per_minute
+    OR account_day_tokens + requested_tokens > cfg.account_tokens_per_day THEN
+    RETURN pg_catalog.jsonb_build_object('reserved', false, 'reason', 'rate_limited');
+  END IF;
+
+  result := public.atlas_reserve_authorized_metered_request(
+    _user_id, _request_id, 'openai/gpt-oss-120b', _credits, _max_output, _required_tier
+  );
+  IF result->>'reserved' = 'true' AND COALESCE(result->>'duplicate', 'false') = 'false' THEN
+    INSERT INTO public.atlas_groq_rate_reservations(request_uuid, reserved_tokens, created_at)
+      VALUES ((result->>'request_uuid')::uuid, requested_tokens::integer, captured_at);
+  END IF;
+  RETURN result;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.atlas_groq_dispatch_authorized(_request_uuid uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  request public.atlas_usage_requests%ROWTYPE;
+  cfg public.atlas_groq_limit_config%ROWTYPE;
+  controls public.atlas_financial_controls%ROWTYPE;
+  cfg_found boolean;
+BEGIN
+  IF _request_uuid IS NULL THEN
+    RETURN false;
+  END IF;
+  -- Match reservation's config -> request lock order.
+  SELECT * INTO cfg FROM public.atlas_groq_limit_config WHERE id = 1 FOR SHARE;
+  cfg_found := FOUND;
+  SELECT * INTO request FROM public.atlas_usage_requests
+  WHERE id = _request_uuid AND model = 'openai/gpt-oss-120b' AND status = 'reserved'
+  FOR SHARE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  IF NOT cfg_found OR NOT cfg.enabled OR NOT cfg.compliance_enabled
+    OR cfg.provider_terms_reviewed_at IS NULL OR cfg.retention_reviewed_at IS NULL
+    OR cfg.verified_adult_policy_reviewed_at IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.provider_terms_evidence_ref), '') IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.retention_evidence_ref), '') IS NULL
+    OR NULLIF(pg_catalog.btrim(cfg.verified_adult_policy_evidence_ref), '') IS NULL
+    OR cfg.cooldown_until > pg_catalog.clock_timestamp() THEN
+    DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid = _request_uuid;
+    RETURN false;
+  END IF;
+
+  SELECT * INTO controls FROM public.atlas_financial_controls WHERE id = 1 FOR SHARE;
+  IF NOT FOUND OR controls.emergency_shutdown THEN
+    DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid = _request_uuid;
+    RETURN false;
+  END IF;
+  IF eligibility_private.age_status_for(request.user_id) <> 'adult'
+    OR (NOT eligibility_private.groq_verified_adult_for(request.user_id)
+      AND NOT eligibility_private.groq_declared_pilot_adult_for(request.user_id)) THEN
+    DELETE FROM public.atlas_groq_rate_reservations WHERE request_uuid = _request_uuid;
+    RETURN false;
+  END IF;
+  -- A previously blocked request has had its quota reservation removed and
+  -- must not become dispatchable again when the control is lifted.
+  RETURN EXISTS (SELECT 1 FROM public.atlas_groq_rate_reservations WHERE request_uuid = _request_uuid);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION eligibility_private.groq_eligibility_status_for(_user_id uuid)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  declaration_status text;
+  review eligibility_private.account_reviews%ROWTYPE;
+  checked_at timestamptz := pg_catalog.clock_timestamp();
+BEGIN
+  declaration_status := eligibility_private.age_status_for(_user_id);
+  IF declaration_status = 'unknown' THEN
+    RETURN 'age_declaration_required';
+  END IF;
+  IF declaration_status = 'under_13' THEN
+    RETURN 'minimum_age_not_met';
+  END IF;
+  IF declaration_status = 'teen_13_17' THEN
+    RETURN 'minor_provider_ineligible';
+  END IF;
+
+  SELECT * INTO review
+  FROM eligibility_private.account_reviews
+  WHERE user_id = _user_id;
+  IF FOUND AND review.decision IN ('withdrawn', 'denied', 'additional_verification_required') THEN
+    RETURN 'additional_verification_required';
+  END IF;
+  IF FOUND
+    AND review.reviewed_at <= checked_at
+    AND review.valid_until > checked_at
+    AND (
+      review.age_band <> 'adult_18_plus'
+      OR (review.assurance_source = 'independent_age_assurance'
+        AND NOT eligibility_private.groq_verified_adult_for(_user_id))
+    ) THEN
+    RETURN 'additional_verification_required';
+  END IF;
+  IF eligibility_private.groq_verified_adult_for(_user_id)
+    OR eligibility_private.groq_declared_pilot_adult_for(_user_id) THEN
+    RETURN 'eligible';
+  END IF;
+  RETURN 'independent_assurance_required';
+END;
+$$;
