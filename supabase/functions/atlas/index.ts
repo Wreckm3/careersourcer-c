@@ -727,8 +727,6 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       }
       providerBody.input = preflight.messages;
       if (!(await reserveRequest(preflight.inputTokenBound))) return reservationFailure();
-    } else if (!(await reserveRequest())) {
-      return reservationFailure();
     }
 
     if (!requestUuid) return json({ error: "Atlas credits are temporarily unavailable." }, 503);
