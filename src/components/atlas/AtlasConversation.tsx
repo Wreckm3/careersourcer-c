@@ -15,7 +15,7 @@ export interface AtlasConversationProps {
   error: string | null;
   errorCanUpgrade?: boolean;
   accessLocked: boolean;
-  mode: AtlasResponseMode;
+  mode?: AtlasResponseMode;
   mentorStyle?: MentorStyle;
   onMentorStyleChange?: (style: MentorStyle) => void;
   mentorStylePersisted?: boolean;
@@ -23,7 +23,7 @@ export interface AtlasConversationProps {
   composerFocusKey?: number;
   onDraftChange: (value: string) => void;
   onSubmit: () => void;
-  onModeChange: (mode: AtlasResponseMode) => void;
+  onModeChange?: (mode: AtlasResponseMode) => void;
   onPreparePrompt: (prompt: string) => void;
   onRetry?: () => void;
   learningContent?: ReactNode;
@@ -52,7 +52,6 @@ const starterCards = [
   },
 ];
 
-const responseModes: AtlasResponseMode[] = ["Adaptive", "Learn", "Build", "Challenge", "Career"];
 const atlasEase = [0.22, 1, 0.36, 1] as const;
 
 function textFromNode(node: ReactNode): string {
@@ -191,7 +190,6 @@ export function AtlasConversation({
   error,
   errorCanUpgrade = false,
   accessLocked,
-  mode,
   mentorStyle,
   onMentorStyleChange,
   mentorStylePersisted = true,
@@ -199,7 +197,6 @@ export function AtlasConversation({
   composerFocusKey = 0,
   onDraftChange,
   onSubmit,
-  onModeChange,
   onPreparePrompt,
   onRetry,
   learningContent,
@@ -384,20 +381,6 @@ export function AtlasConversation({
               <span>{MENTOR_STYLE_DESCRIPTIONS[mentorStyle]} {!mentorStylePersisted && "Saved for this session only."}</span>
             </div>
           )}
-          <div className="mb-2 flex items-center gap-1 overflow-x-auto pb-1" role="toolbar" aria-label="Atlas response mode">
-            {responseModes.map((responseMode) => (
-              <button
-                key={responseMode}
-                type="button"
-                onClick={() => onModeChange(responseMode)}
-                aria-pressed={mode === responseMode}
-                className={`atlas-mode-control h-8 shrink-0 rounded-md px-2.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent ${mode === responseMode ? "bg-atlas-surface text-atlas-foreground" : "text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"}`}
-              >
-                {responseMode}
-              </button>
-            ))}
-          </div>
-
           <form
             onSubmit={(event) => {
               event.preventDefault();
