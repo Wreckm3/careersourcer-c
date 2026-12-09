@@ -43,6 +43,7 @@ Deno.test({
       "ATLAS_PROVIDER",
       "ATLAS_MODEL",
       "GROQ_API_KEY",
+      "OPENAI_API_KEY",
     ];
     const previousEnv = new Map(envKeys.map((key) => [key, Deno.env.get(key)]));
     const previousFetch = globalThis.fetch;
@@ -61,6 +62,9 @@ Deno.test({
     const anon = createClient(url, anonKey, { auth: { persistSession: false } });
     const createdUserIds: string[] = [];
     let providerCalls = 0;
+    let openaiCalls = 0;
+    let openaiPreflights = 0;
+    let openaiReservations = 0;
     let diagnoseReservation = false;
     let providerMode: "success" | "interrupted" | "rate_limit" = "success";
     let structuredMode: "complete" | "truncated" | "malformed_body" = "complete";
@@ -68,6 +72,19 @@ Deno.test({
 
     globalThis.fetch = async (input, init) => {
       const requestUrl = input instanceof Request ? input.url : String(input);
+      if (requestUrl.includes("/rpc/atlas_reserve_authorized_metered_request")) openaiReservations++;
+      if (requestUrl === "https://api.openai.com/v1/responses/input_tokens") {
+        openaiPreflights++;
+        return Response.json({ object: "response.input_tokens", input_tokens: 32 });
+      }
+      if (requestUrl === "https://api.openai.com/v1/responses") {
+        openaiCalls++;
+        const frame = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
+        return new Response(frame({ type: "response.output_text.delta", delta: "Synthetic OpenAI response" }) +
+          frame({ type: "response.completed", response: { id: "resp_synthetic_openai", model: "gpt-6-luna",
+            usage: { input_tokens: 32, output_tokens: 8, input_tokens_details: { cached_tokens: 0 } } } }) +
+          "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+      }
       if (requestUrl.startsWith("https://api.groq.com/")) {
         providerCalls++;
         const providerRequest = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -284,6 +301,11 @@ Deno.test({
           ON CONFLICT (model) DO UPDATE SET input_rate=EXCLUDED.input_rate,cached_rate=EXCLUDED.cached_rate,
             output_rate=EXCLUDED.output_rate,input_token_ceiling=EXCLUDED.input_token_ceiling,
             verified_until=EXCLUDED.verified_until,source=EXCLUDED.source;
+        INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
+          VALUES ('gpt-6-luna',1000000,500000,1000000,16000,now()+interval '1 day','synthetic openai handler fixture')
+          ON CONFLICT (model) DO UPDATE SET input_rate=EXCLUDED.input_rate,cached_rate=EXCLUDED.cached_rate,
+            output_rate=EXCLUDED.output_rate,input_token_ceiling=EXCLUDED.input_token_ceiling,
+            verified_until=EXCLUDED.verified_until,source=EXCLUDED.source;
         UPDATE public.atlas_groq_limit_config SET enabled=true,compliance_enabled=true,
           provider_terms_reviewed_at=now(),provider_terms_evidence_ref='synthetic-handler-terms',
           retention_reviewed_at=now(),retention_evidence_ref='synthetic-handler-retention',
@@ -294,6 +316,27 @@ Deno.test({
         UPDATE public.atlas_financial_controls
           SET emergency_shutdown=false,individual_daily_budget_micro_kes=10000000 WHERE id=1;
       `);
+
+      Deno.env.set("ATLAS_PROVIDER", "openai");
+      Deno.env.set("ATLAS_MODEL", "gpt-6-luna");
+      Deno.env.set("OPENAI_API_KEY", "synthetic-not-a-secret");
+      const openaiRequestId = crypto.randomUUID();
+      const openaiResponse = await request(betaToken, openaiRequestId);
+      const openaiText = await openaiResponse.text();
+      const openaiUsage = await readUsageRequest(ids.beta, openaiRequestId);
+      if (!openaiResponse.ok || !openaiText.includes("Synthetic OpenAI response") ||
+        openaiReservations !== 1 || openaiPreflights !== 1 || openaiCalls !== 1 ||
+        openaiUsage?.status !== "settled" || openaiUsage.input_tokens !== 32 || openaiUsage.output_tokens !== 8) {
+        throw new Error(`OpenAI request failed its one-reservation-to-dispatch and settlement path: ${openaiResponse.status}`);
+      }
+      const openaiReplay = await request(betaToken, openaiRequestId);
+      if (openaiReplay.status !== 409 || openaiReservations !== 1 || openaiPreflights !== 1 || openaiCalls !== 1) {
+        throw new Error("A genuine duplicate OpenAI operation was reserved or dispatched again");
+      }
+      Deno.env.set("ATLAS_PROVIDER", "groq");
+      Deno.env.set("ATLAS_MODEL", "openai/gpt-oss-120b");
+      await executeSql(`UPDATE public.atlas_request_windows
+        SET window_started_at=clock_timestamp()-interval '2 minutes' WHERE user_id=${quote(ids.beta)};`);
 
       const successRequestId = crypto.randomUUID();
       const success = await request(betaToken, successRequestId);
@@ -609,6 +652,8 @@ Deno.test({
           individual_daily_budget_micro_kes=250000 WHERE id=1;
         DELETE FROM public.atlas_verified_metering_rates WHERE model='openai/gpt-oss-120b'
           AND source='synthetic handler integration fixture';
+        DELETE FROM public.atlas_verified_metering_rates WHERE model='gpt-6-luna'
+          AND source='synthetic openai handler fixture';
         DELETE FROM public.atlas_groq_rate_reservations
           WHERE request_uuid IN (SELECT id FROM public.atlas_usage_requests
             WHERE user_id IN (${createdUserIds.length
