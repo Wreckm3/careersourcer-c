@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { PanelRightClose } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ interface AtlasContextPanelProps {
   xp: number;
   level: number;
   streak: number;
+  learningContent?: ReactNode;
   onSelectPanel: (panel: AtlasWorkspacePanel) => void;
   onClose: () => void;
   onPrompt: (prompt: string) => void;
@@ -45,6 +46,7 @@ export function AtlasContextPanel({
   xp,
   level,
   streak,
+  learningContent,
   onSelectPanel,
   onClose,
   onPrompt,
@@ -145,6 +147,7 @@ export function AtlasContextPanel({
                 <p className="mt-1 text-xs text-atlas-muted">{currentMission.duration}</p>
               </div>
             )}
+            {learningContent && <div className="min-w-0 border-t border-atlas-border pt-4">{learningContent}</div>}
           </section>
         )}
 

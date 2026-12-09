@@ -27,7 +27,7 @@ import { AtlasOrb } from "@/components/atlas/AtlasOrb";
 import { AtlasMissionCelebration } from "@/components/atlas/AtlasMissionCelebration";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import type { AtlasOrbState, AtlasResponseMode, AtlasWorkspacePanel } from "@/components/atlas/workspaceTypes";
+import type { AtlasOrbState, AtlasWorkspacePanel } from "@/components/atlas/workspaceTypes";
 import { ATLAS_MISSION_EVENT, type AtlasLessonContext } from "@/lib/atlas/lessonContext";
 import {
   approveAtlasStudyFlow,
@@ -43,8 +43,7 @@ import {
   type AtlasStudyProfile,
 } from "@/lib/atlas/studyFlow";
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
-import { AtlasLearningCard } from "@/components/atlas/AtlasLearningCard";
-import { detectLearningIntent, roadmapRequest } from "@/lib/atlas/nativeLearning";
+import { roadmapRequest } from "@/lib/atlas/nativeLearning";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
 import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
@@ -53,14 +52,6 @@ import { canShowCurriculumMastery } from "@/lib/atlas/curriculumMastery";
 import { learningRegistry } from "@/lib/atlas/learningTracks";
 import { resolveLearningAccess } from "@/lib/atlas/learningEngine";
 import { canRenderStudyFlow, createStudyFlowScopeGuard, studyFlowScope } from "@/lib/atlas/studyFlowScope";
-
-const MODE_PREFIXES: Record<AtlasResponseMode, (input: string) => string> = {
-  Adaptive: (input) => input,
-  Learn: (input) => `Teach me this clearly and check my understanding: ${input}`,
-  Build: (input) => `Help me build this with practical, achievable steps: ${input}`,
-  Challenge: (input) => `Challenge my thinking about this and test what I know: ${input}`,
-  Career: (input) => `Give me practical career guidance about this: ${input}`,
-};
 
 function getLearnerName(user: { email?: string | null; user_metadata?: Record<string, unknown> } | null) {
   if (!user) return "";
@@ -108,11 +99,10 @@ export default function AtlasWorkspace() {
     userId: string;
   } | null>(null);
   const [composerFocusKey, setComposerFocusKey] = useState(0);
-  const [mode, setMode] = useState<AtlasResponseMode>("Adaptive");
   const { style: mentorStyle, setStyle: setMentorStyle, persisted: mentorStylePersisted } = useAtlasMentorStyle(user?.id);
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [contextOpen, setContextOpen] = useState(true);
+  const [contextOpen, setContextOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"navigation" | "context" | null>(null);
   const [activePanel, setActivePanel] = useState<AtlasWorkspacePanel>("learning");
@@ -402,7 +392,6 @@ export default function AtlasWorkspace() {
     setDraft("");
     setError(null);
     setLastFailedPrompt(null);
-    setMode("Adaptive");
     setMobileDrawer(null);
   }, [messages, streaming]);
 
@@ -414,13 +403,14 @@ export default function AtlasWorkspace() {
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
     const requestedRoadmap = !retryAttempt ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
+      openContextPanel("learning");
       if (!studyFlowReady || studyFlowError) {
         setMessages(previous => [...previous, { role: "user", content: trimmed }]);
         setError({ message: "Your saved learning plan is unavailable. Restore it before creating a new proposal, then send your request again." });
         return;
       }
       if (studyFlow?.proposed_roadmap) {
-        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: "You already have a saved proposal. Review it below before requesting another. Your approved roadmap has not changed." }]);
+        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: "You already have a saved proposal. Review it in Learning path before requesting another. Your approved roadmap has not changed." }]);
         setDraft("");
         return;
       }
@@ -430,7 +420,7 @@ export default function AtlasWorkspace() {
       return;
     }
 
-    const prompt = retryAttempt?.prompt ?? MODE_PREFIXES[mode](trimmed);
+    const prompt = retryAttempt?.prompt ?? trimmed;
     const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     setError(null);
@@ -463,7 +453,7 @@ export default function AtlasWorkspace() {
     } finally {
       setStreaming(false);
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, mode, streaming, mentorStyle, mentorStyleEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow]);
+  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -585,6 +575,7 @@ export default function AtlasWorkspace() {
       xp={phases.xp.total}
       level={phases.level.level}
       streak={progress.streakCurrent}
+      learningContent={!accessLocked && !atlasTierLoading && !authLoading && !subscriptionLoading ? learningDetails : undefined}
       onSelectPanel={setActivePanel}
       onClose={() => {
         setContextOpen(false);
@@ -706,21 +697,9 @@ export default function AtlasWorkspace() {
                   onDraftChange={setDraft}
                   onSubmit={() => void send(draft)}
                   streaming={streaming || studyFlowBusy}
-                  learningContent={studyFlowReady && currentStudyFlowScope && studyFlowBranchId && !accessLocked && (studyFlow?.proposed_roadmap || detectLearningIntent(messages, mode)) ? (
-                    <AtlasLearningCard key={currentStudyFlowScope} flow={studyFlow} evidence={studyEvidence} assessments={studyAssessments}
-                      busy={studyFlowBusy || streaming} error={studyFlowError} onPrompt={preparePrompt} onApprove={() => void handleApproveStudyFlow()}>
-                      {learningDetails}
-                    </AtlasLearningCard>
-                  ) : studyFlowBranchId && detectLearningIntent(messages, mode) && !studyFlowReady ? (
-                    <div className="rounded-xl border border-atlas-border p-3 text-sm text-atlas-muted" role="status">
-                      {studyFlowError ? <><p>Your learning plan could not be loaded.</p><Button size="sm" variant="outline" onClick={() => setStudyFlowRetry(n => n + 1)}>Retry loading your plan</Button></> : <p>Loading your saved learning plan…</p>}
-                    </div>
-                  ) : undefined}
                   error={error?.message ?? null}
                   errorCanUpgrade={Boolean(error?.upgrade)}
                   accessLocked={false}
-                  mode={mode}
-                  onModeChange={setMode}
                   mentorStyle={mentorStyleEnabled ? mentorStyle : undefined}
                   onMentorStyleChange={mentorStyleEnabled ? setMentorStyle : undefined}
                   mentorStylePersisted={mentorStylePersisted}
