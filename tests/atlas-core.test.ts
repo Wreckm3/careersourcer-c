@@ -57,6 +57,31 @@ describe("Atlas verified provider metering", () => {
     assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, usage: { ...terminal.response.usage, input_tokens_details: { cached_tokens: 101 } } } }, "fixture-model"), null);
     assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, usage: { ...terminal.response.usage, input_tokens_details: { cached_tokens: 20, cache_write_tokens: 1 } } } }, "fixture-model"), null);
   });
+  it("reports safe rejection codes without pricing unknown usage", () => {
+    const reasons: string[] = [];
+    const reject = (reason: string) => reasons.push(reason);
+    assert.equal(finalMeteredUsage(terminal, "wrong-model", reject), null);
+    assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, service_tier: "priority" } }, "fixture-model", reject), null);
+    assert.deepEqual(reasons, ["model_mismatch", "unsupported_service_tier"]);
+    assert.equal(finalMeteredUsage(terminal, "wrong-model", () => { throw new Error("diagnostic error"); }), null);
+  });
+
+  it("extracts exact usage from a fragmented terminal SSE event larger than 16 KiB", async () => {
+    const frame = "data: " + JSON.stringify({ ...terminal, response: { ...terminal.response, instructions: "x".repeat(24_000), service_tier: "default" } }) + "\r\n\r\n";
+    const bytes = new TextEncoder().encode(frame);
+    const source = new ReadableStream<Uint8Array>({ start(controller) {
+      for (let i = 0; i < bytes.length; i += 257) controller.enqueue(bytes.slice(i, i + 257));
+      controller.close();
+    } });
+    const seen: unknown[] = [];
+    const body = observeAtlasProviderSseStream(source, 200, () => undefined, undefined, payload => {
+      const usage = finalMeteredUsage(payload, "fixture-model");
+      if (usage) seen.push(usage);
+    });
+    assert.equal(await new Response(body).text(), frame);
+    assert.deepEqual(seen, [{ inputTokens: 100, cachedTokens: 20, outputTokens: 10, reasoningTokens: null, responseId: "resp_fixture" }]);
+  });
+
   it("awaits exactly one settlement on close or cancellation", async () => {
     let count = 0;
     const body = new ReadableStream<Uint8Array>({ start(controller) { controller.close(); } });
@@ -101,6 +126,26 @@ describe("Atlas stream parsing", () => {
     const answer = mergeAtlasText(partial, completed ?? {});
 
     assert.equal(requireAtlasAnswer(answer, true), "Build a basic character controller first.");
+  });
+
+  it("preserves whitespace deltas and treats completed output as authoritative", () => {
+    const frame = (value: unknown) => "data: " + JSON.stringify(value);
+    let answer = "";
+    for (const delta of ["First", " ", "line", "\n", "Second"]) {
+      answer = mergeAtlasText(answer, parseAtlasSseFrame(frame({ type: "response.output_text.delta", delta })) ?? {});
+    }
+    assert.equal(answer, "First line\nSecond");
+    answer = mergeAtlasText(answer, parseAtlasSseFrame(frame({ type: "response.output_text.done", text: "First line\nSecond" })) ?? {});
+    assert.equal(answer, "First line\nSecond");
+    const final = parseAtlasSseFrame(frame({ type: "response.completed", response: { output_text: "First line\nSecond (corrected)" } })) ?? {};
+    assert.equal(mergeAtlasText("FirstlineSecond", final), "First line\nSecond (corrected)");
+    assert.equal(mergeAtlasText(mergeAtlasText(answer, final), final), "First line\nSecond (corrected)");
+  });
+
+  it("does not treat an individual done event as a second full answer", () => {
+    const done = parseAtlasSseFrame('data: {"type":"response.output_text.done","text":"Last part"}') ?? {};
+    assert.equal(mergeAtlasText("Earlier part Last part", done), "Earlier part Last part");
+    assert.equal(mergeAtlasText("", done), "Last part");
   });
 
   it("does not turn malformed or empty streams into a fake assistant response", () => {
@@ -282,6 +327,7 @@ describe("Atlas provider configuration", () => {
 
     const request = buildAtlasProviderRequest(config, { input: [] });
     assert.equal(request.url, "https://api.openai.com/v1/responses");
+    assert.equal(JSON.parse(request.init.body as string).service_tier, "default");
     assert.equal((request.init.headers as Record<string, string>).Authorization, "Bearer test-key");
     assert.equal(config.timeoutMs, DEFAULT_ATLAS_PROVIDER_TIMEOUT_MS);
 

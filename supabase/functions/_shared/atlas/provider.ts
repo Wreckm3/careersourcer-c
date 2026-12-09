@@ -75,7 +75,9 @@ export interface AtlasGroqStructuredCompletion {
 }
 
 const MAX_PROVIDER_FAILURE_BODY_CHARS = 16_384;
-const MAX_PROVIDER_SSE_FRAME_CHARS = 16_384;
+// Responses terminal events may include instructions and the complete answer, not just usage.
+// Keep the error-body limit unchanged and the SSE observer explicitly bounded.
+const MAX_PROVIDER_SSE_FRAME_CHARS = 1_048_576;
 
 export class AtlasProviderConfigurationError extends Error {
   constructor(message = "Atlas model provider is not configured.") {
@@ -310,7 +312,9 @@ export function buildAtlasProviderRequest(config: AtlasProviderConfig, body: Rec
     init: {
     method: "POST",
     headers,
-    body: JSON.stringify({ ...body, model: config.model, stream: true, store: false }),
+    body: JSON.stringify({ ...body, model: config.model, stream: true, store: false,
+      ...(config.provider === "openai" ? { service_tier: "default" } : {}),
+    }),
     } satisfies RequestInit,
   };
 }
@@ -706,9 +710,15 @@ export function observeAtlasProviderSseStream(
   const decoder = new TextDecoder();
   let pending = "";
   let reported = false;
+  let droppingFrame = false;
+  let oversizeReported = false;
+  const reportOversize = () => {
+    if (!oversizeReported) console.warn("Atlas provider SSE frame exceeded inspection limit");
+    oversizeReported = true;
+  };
 
   const inspect = (frame: string) => {
-    if (frame.length > MAX_PROVIDER_SSE_FRAME_CHARS) return;
+    if (frame.length > MAX_PROVIDER_SSE_FRAME_CHARS) { reportOversize(); return; }
     const payload = parseSsePayload(frame);
     onEvent?.(payload);
     const usage = parseAtlasProviderUsage(payload);
@@ -737,11 +747,17 @@ export function observeAtlasProviderSseStream(
       if (!separator || separator.index === undefined) break;
       const frame = pending.slice(0, separator.index);
       pending = pending.slice(separator.index + separator[0].length);
-      inspect(frame);
+      if (!droppingFrame) inspect(frame);
+      droppingFrame = false;
     }
 
-    // Do not retain an unbounded malformed upstream stream in memory.
-    if (pending.length > MAX_PROVIDER_SSE_FRAME_CHARS) pending = "";
+    // Drop a too-large frame until its real delimiter. Keep at most three trailing
+    // characters so a CRLF delimiter split across chunks remains detectable.
+    if (droppingFrame || pending.length > MAX_PROVIDER_SSE_FRAME_CHARS) {
+      if (!droppingFrame) reportOversize();
+      droppingFrame = true;
+      pending = pending.slice(-3);
+    }
   };
 
   return body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -752,7 +768,8 @@ export function observeAtlasProviderSseStream(
     },
     flush() {
       pending += decoder.decode();
-      inspect(pending);
+      inspectCompleteFrames();
+      if (!droppingFrame) inspect(pending);
     },
   }));
 }

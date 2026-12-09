@@ -474,7 +474,11 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
                 ? "Atlas is briefly rate limited by its provider. This request was not sent. After the indicated delay, start a new request."
                 : reason === "rate_limited"
                   ? "Atlas has reached its request or token limit. This request was not sent. Please start a new request later."
-                  : "Atlas credits or verified provider pricing are temporarily unavailable.",
+                  : reason === "spending_limit"
+                    ? "Atlas has reached its daily AI spending limit. This request was not sent. Please try again when budget is available."
+                    : reason === "monthly_spending_limit"
+                      ? "Atlas has reached its monthly AI spending limit. This request was not sent."
+                      : "Atlas credits or verified provider pricing are temporarily unavailable.",
         essentialMode: wallet.essential_mode,
       }, reason === "duplicate_request"
         ? 409
@@ -482,7 +486,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         ? 402
         : reason === "entitlement_required" || reason === "closed_pilot" || reason === "provider_eligibility_required"
           ? 403
-          : reason === "provider_cooldown" || reason === "rate_limited"
+          : reason === "provider_cooldown" || reason === "rate_limited" || reason === "spending_limit" || reason === "monthly_spending_limit"
             ? 429
             : 503, headers);
     };
@@ -843,7 +847,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         },
         undefined,
         (payload) => {
-          const usage = finalMeteredUsage(payload, provider.model);
+          const usage = finalMeteredUsage(payload, provider.model, (reason) => {
+            console.warn("Atlas terminal usage rejected", reason);
+          });
           if (usage) providerUsage = usage;
         },
       );
