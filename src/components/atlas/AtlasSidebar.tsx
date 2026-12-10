@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   Compass,
@@ -8,9 +8,12 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  ShieldCheck,
   UserRound,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { useAuth } from "@/hooks/useAuth";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
@@ -61,6 +64,29 @@ export function AtlasSidebar({
   creditStatus,
 }: AtlasSidebarProps) {
   const [search, setSearch] = useState("");
+  // Founder subscription status is not operator authorization. The existing
+  // operator-only RPC returns a boolean for either pilot setting; denied or
+  // failed requests never reveal the shortcut. No financial snapshot needed.
+  const { user, loading: authLoading } = useAuth();
+  const userId = user?.id ?? null;
+  const [authorizedOperatorId, setAuthorizedOperatorId] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    setAuthorizedOperatorId(null);
+    if (!authLoading && userId) {
+      void (async () => {
+        try {
+          const { data, error } = await supabase.rpc("atlas_beta_pilot_status");
+          if (active && !error && typeof data === "boolean") setAuthorizedOperatorId(userId);
+        } catch {
+          // Fail closed. The control centre still verifies access independently.
+        }
+      })();
+    }
+    return () => { active = false; };
+  }, [authLoading, userId]);
+  const canOpenFounderControls = !authLoading && !!userId && authorizedOperatorId === userId;
+
   const prompts = useMemo(() => {
     const seen = new Set<string>();
     return [...recentMessages, ...currentMessages]
@@ -239,6 +265,14 @@ export function AtlasSidebar({
               </div>
             )}
           </div>
+        )}
+        {canOpenFounderControls && (
+          <Button asChild variant="ghost" className={`mt-2 h-9 w-full text-atlas-accent hover:bg-atlas-surface hover:text-atlas-foreground ${collapsed ? "justify-center px-0" : "justify-start px-2"}`}>
+            <Link to="/atlas/founder" aria-label="Founder Controls" title="Founder Controls">
+              <ShieldCheck className="h-4 w-4 shrink-0" />
+              {!collapsed && <span>Founder Controls</span>}
+            </Link>
+          </Button>
         )}
       </footer>
     </aside>
