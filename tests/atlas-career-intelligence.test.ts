@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { summarizeCareerProgress, chooseCareerTools, chooseCareerExperiments, CAREER_TOOLS } from "../supabase/functions/_shared/atlas/careerIntelligence.ts";
+import { summarizeCareerProgress, chooseCareerTools, chooseCareerExperiments, chooseProWorkflow, CAREER_TOOLS } from "../supabase/functions/_shared/atlas/careerIntelligence.ts";
 import { CAREER_CATALOG } from "../supabase/functions/_shared/atlas/careerCatalog.ts";
 import { technology } from "../src/data/curriculum/technology";
 import { business } from "../src/data/curriculum/business";
@@ -65,4 +65,40 @@ test("Pro monetization guidance prefers a deliverable branch over generic freela
   assert.match(hints[0]?.title ?? "",/landing page/i);
   assert.deepEqual(chooseCareerExperiments("smart",progress,"earn money"),[]);
   assert.deepEqual(chooseCareerExperiments("pro",summarizeCareerProgress("game-development",["game-1"],[],[]),"What is gravity?"),[]);
+});
+
+test("live plural website request selects the website builder across branches", () => {
+  const q = "I want to build and sell websites using AI. Teach me the essential skills I need without making me spend months learning unnecessary things.";
+  assert.equal(chooseCareerTools("pro", "game-development", q)[0]?.name, "Lovable");
+  assert.equal(chooseProWorkflow("pro", q)?.intent, "explicit_ai");
+  assert.match(chooseProWorkflow("pro", q)?.sequence ?? "", /responsive draft.*test mobile.*handover/);
+});
+test("live 3D request retains relevant asset tools", () => {
+  const q = "I want to develop a 3D game but have limited hardware and money. What AI tools can help me accelerate development without modeling everything manually?";
+  assert.deepEqual(chooseCareerTools("pro", "freelancing", q).map(t => t.name), ["Tripo AI", "Meshy"]);
+  assert.match(chooseProWorkflow("pro", q)?.sequence ?? "", /target hardware/);
+});
+test("manual preference and unrelated questions do not force AI workflow", () => {
+  for (const q of ["Build websites without AI", "Create a game: do not use AI", "What is gravity?"]) {
+    assert.deepEqual(chooseCareerTools("pro", "game-development", q), []);
+    assert.equal(chooseProWorkflow("pro", q), undefined);
+  }
+});
+test("explicit task takes precedence over a stronger but unrelated career branch", () => {
+  const progress = summarizeCareerProgress("game-development", ["game-1", "game-2", "game-3", "game-4", "game-5", "web-1"], [], []);
+  assert.equal(chooseCareerExperiments("pro", progress, "Build and sell websites using AI")[0]?.branch, "web-development");
+});
+test("workflow strategy is server-tier gated and compact", () => {
+  const q = "Help me build websites with AI";
+  for (const level of ["guide", "lite", "smart"]) {
+    assert.equal(chooseProWorkflow(level, q), undefined);
+    assert.deepEqual(chooseCareerTools(level, "web-development", q), []);
+  }
+  assert.ok(JSON.stringify(chooseProWorkflow("pro", q)).length < 400);
+  const prompt = buildAtlasConversationInstructions("pro", { proWorkflow: chooseProWorkflow("pro", q), toolHints: chooseCareerTools("pro", "game-development", q) }, null, "mentorship", "");
+  assert.match(prompt, /explicit_ai/);
+  assert.match(prompt, /name at least one suitable tool/);
+  assert.match(prompt, /Build, Generate, Reuse, Automate, Delegate, Monetize/);
+  assert.match(prompt, /Lovable/);
+  assert.doesNotMatch(buildAtlasConversationInstructions("smart", {}, null, "mentorship", ""), /explicit_ai/);
 });
