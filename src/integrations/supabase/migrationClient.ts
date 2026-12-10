@@ -379,6 +379,10 @@ type LocalFunctions = {
     Args: { _project_id: string; _name: string; _description: string; _objectives: string; _status: LocalEnums["team_project_status"] };
     Returns: undefined;
   };
+  create_team_invitation: {
+    Args: { _team_id: string; _invitee_id: string };
+    Returns: string;
+  };
   create_team_invitation_by_email: {
     Args: { _team_id: string; _invitee_email: string };
     Returns: string;
