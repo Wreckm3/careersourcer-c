@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { z } from "zod";
 import { PoolGroups } from "@/components/collaboration/PoolGroups";
+import { LearnerCollaboration } from "@/components/collaboration/LearnerCollaboration";
 import { PoolSafetyActions, PoolSafetySettings, usePoolReporting } from "@/components/career/PoolSafety";
 
 interface PoolProfile {
@@ -73,6 +74,9 @@ function PoolPage() {
   const [query, setQuery] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [myProfile, setMyProfile] = useState<PoolProfile | null>(null);
+  const [selectedLearnerId, setSelectedLearnerId] = useState<string | null>(null);
+  const [groupsRevision, setGroupsRevision] = useState(0);
+  const selectedLearner = profiles.find(p => p.user_id === selectedLearnerId);
 
   const load = useCallback(async () => {
     if (!user) {
@@ -206,7 +210,9 @@ function PoolPage() {
         </motion.div>
 
         {user && <PoolSafetySettings userId={user.id} reporting={reporting} onChanged={load} />}
-        <PoolGroups key={user.id} userId={user.id} email={user.email ?? null} />
+        <div id="pool-groups">
+          <PoolGroups key={user.id + ":" + groupsRevision} userId={user.id} email={user.email ?? null} />
+        </div>
         <h2 className="mb-3 text-xl font-bold tracking-tight">Discover learners</h2>
 
         {/* Search */}
@@ -272,8 +278,10 @@ function PoolPage() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0 }}
                   transition={{ delay: Math.min(i * 0.03, 0.3) }}
-                  className="p-5 rounded-2xl border border-border bg-card hover:shadow-md transition-shadow"
+                  className="p-5 rounded-2xl border border-border bg-card hover:border-accent-blue/40 hover:shadow-md transition-all"
                 >
+                  <div className="relative group rounded-lg">
+                    <button type="button" aria-label={user.id === p.user_id ? "Edit your pool profile" : "View collaboration profile for " + p.display_name} className="absolute inset-0 z-10 rounded-lg cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-blue" onClick={() => user.id === p.user_id ? setShowForm(true) : setSelectedLearnerId(p.user_id)} />
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <div className="flex items-center gap-3 min-w-0">
                       <div className="w-10 h-10 rounded-full bg-gradient-to-br from-accent-blue to-accent-purple flex items-center justify-center text-white font-black text-sm shrink-0">
@@ -330,6 +338,10 @@ function PoolPage() {
                       );
                     })}
                   </div>
+                    <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm font-semibold group-hover:bg-accent-blue/10 group-hover:text-accent-blue transition-colors">
+                      <span>{user.id === p.user_id ? "Edit profile" : "View profile & collaborate"}</span><span aria-hidden="true">→</span>
+                    </div>
+                  </div>
                   {user && user.id !== p.user_id && <PoolSafetyActions userId={user.id} targetId={p.user_id} label={p.display_name} reporting={reporting} onChanged={load} />}
                 </motion.div>
               ))}
@@ -338,6 +350,12 @@ function PoolPage() {
         )}
       </div>
 
+      {selectedLearner && selectedLearner.user_id !== user.id && (
+        <LearnerCollaboration key={selectedLearner.user_id} userId={user.id} email={user.email ?? null} profile={selectedLearner}
+          interests={selectedLearner.branches.map(id => branchMeta(id)?.title ?? id)}
+          onClose={() => setSelectedLearnerId(null)} onChanged={() => setGroupsRevision(v => v + 1)}
+          onBrowseGroups={() => { setSelectedLearnerId(null); requestAnimationFrame(() => document.getElementById("pool-groups")?.scrollIntoView({ block: "start", behavior: "smooth" })); }} />
+      )}
       <AnimatePresence>
         {showForm && user && (
           <PoolForm
