@@ -547,7 +547,7 @@ function CollaborationWorkspacePage() {
                       <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                         {teamData.joinRequests.map((request, index) => (
                           <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3 text-sm">
-                            <div><p className="font-semibold">{applicantNames[request.requester_id] ?? ("Applicant " + (index + 1))}</p><p className="text-xs text-muted-foreground">Requested {new Date(request.created_at).toLocaleDateString()}</p></div>
+                            <div><p className="font-semibold">{applicantNames[request.requester_id] ?? ("Applicant " + (index + 1))}</p><p className="text-xs text-muted-foreground">Requested {new Date(request.created_at).toLocaleDateString()}</p>{request.requested_role && <p className="mt-1 break-words text-xs font-semibold text-primary">Role: {request.requested_role}</p>}{request.application_message && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">{request.application_message}</p>}</div>
                             <div className="flex gap-2">
                               <button type="button" disabled={busy} onClick={() => void approveJoin(request.id)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Approve request</button>
                               <button type="button" disabled={busy} onClick={() => void declineJoin(request.id)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50">Decline</button>
