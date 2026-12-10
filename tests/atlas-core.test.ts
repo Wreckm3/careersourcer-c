@@ -57,6 +57,49 @@ describe("Atlas verified provider metering", () => {
     assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, usage: { ...terminal.response.usage, input_tokens_details: { cached_tokens: 101 } } } }, "fixture-model"), null);
     assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, usage: { ...terminal.response.usage, input_tokens_details: { cached_tokens: 20, cache_write_tokens: 1 } } } }, "fixture-model"), null);
   });
+  it("accepts documented nested zero hosted-tool counters for text usage", () => {
+    const tool_usage = {
+      image_gen: { input_tokens: 0, output_tokens: 0, total_tokens: 0,
+        input_tokens_details: { image_tokens: 0, text_tokens: 0 },
+        output_tokens_details: { image_tokens: 0, text_tokens: 0 },
+        cached_tokens: 0, cached_tokens_details: { cached_image_tokens: 0, cached_text_tokens: 0 } },
+      web_search: { num_requests: 0 },
+    };
+    const expected = finalMeteredUsage(terminal, "fixture-model");
+    assert.ok(expected);
+    assert.deepEqual(finalMeteredUsage({ ...terminal, response: { ...terminal.response, tool_usage } }, "fixture-model"), expected);
+    assert.deepEqual(finalMeteredUsage({ ...terminal, response: { ...terminal.response, usage: { ...terminal.response.usage, tool_usage } } }, "fixture-model"), expected);
+  });
+
+  it("rejects charged, malformed, unknown or masked hosted-tool counters", () => {
+    const zero = {
+      image_gen: { input_tokens: 0, output_tokens: 0, total_tokens: 0,
+        input_tokens_details: { image_tokens: 0, text_tokens: 0 },
+        output_tokens_details: { image_tokens: 0, text_tokens: 0 },
+        cached_tokens: 0, cached_tokens_details: { cached_image_tokens: 0, cached_text_tokens: 0 } },
+      web_search: { num_requests: 0 },
+    };
+    const cases = [
+      { ...zero, web_search: { num_requests: 1 } },
+      { ...zero, image_gen: { ...zero.image_gen, output_tokens: 1 } },
+      { ...zero, image_gen: { ...zero.image_gen, input_tokens_details: { image_tokens: 1, text_tokens: 0 } } },
+      { ...zero, image_gen: { ...zero.image_gen, cached_tokens_details: { cached_image_tokens: 1, cached_text_tokens: 0 } } },
+      { ...zero, unknown_tool: { num_requests: 0 } },
+      { ...zero, web_search: { num_requests: "0" } },
+      { ...zero, web_search: {} },
+      { ...zero, image_gen: { input_tokens: 0 } },
+      [],
+    ];
+    for (const tool_usage of cases) {
+      const reasons: string[] = [];
+      assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response, tool_usage } }, "fixture-model", reason => reasons.push(reason)), null);
+      assert.deepEqual(reasons, ["unsupported_tool_usage"]);
+    }
+    assert.equal(finalMeteredUsage({ ...terminal, response: { ...terminal.response,
+      usage: { ...terminal.response.usage, tool_usage: zero },
+      tool_usage: { ...zero, web_search: { num_requests: 1 } } } }, "fixture-model"), null);
+  });
+
   it("reports safe rejection codes without pricing unknown usage", () => {
     const reasons: string[] = [];
     const reject = (reason: string) => reasons.push(reason);
