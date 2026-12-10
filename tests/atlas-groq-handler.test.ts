@@ -83,6 +83,13 @@ Deno.test({
         return new Response(frame({ type: "response.output_text.delta", delta: "Synthetic OpenAI response" }) +
           frame({ type: "response.completed", response: { id: "resp_synthetic_openai", model: "gpt-6-luna",
             service_tier: "default", instructions: "x".repeat(24_000),
+            tool_usage: {
+                  image_gen: { input_tokens: 0, output_tokens: 0, total_tokens: 0,
+                    input_tokens_details: { image_tokens: 0, text_tokens: 0 },
+                    output_tokens_details: { image_tokens: 0, text_tokens: 0 },
+                    cached_tokens: 0, cached_tokens_details: { cached_image_tokens: 0, cached_text_tokens: 0 } },
+                  web_search: { num_requests: 0 },
+                },
             usage: { input_tokens: 32, output_tokens: 8, input_tokens_details: { cached_tokens: 0 } } } }) +
           "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
       }

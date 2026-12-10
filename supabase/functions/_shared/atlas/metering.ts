@@ -12,6 +12,41 @@ function record(value: unknown): Record<string, unknown> | null {
 function tokenCount(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= 2000000;
 }
+// Hosted-tool counters are separate from text usage. The Responses API can
+// return nested zero counters on a text-only request. Only the documented
+// zero-valued shapes are supported; unknown or charged tools stay unresolved.
+function zeroCounterObject(value: unknown, required: string[], optional: string[] = []): boolean {
+  const counters = record(value);
+  return counters !== null && required.every(key => counters[key] === 0) &&
+    Object.entries(counters).every(([key, count]) =>
+      (required.includes(key) || optional.includes(key)) && count === 0);
+}
+function zeroHostedToolUsage(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  const tools = record(value);
+  if (!tools) return false;
+  return Object.entries(tools).every(([family, counts]) => {
+    if (family === "web_search") return zeroCounterObject(counts, ["num_requests"]);
+    if (family !== "image_gen") return false;
+    const image = record(counts);
+    if (!image) return false;
+    const required = ["input_tokens", "output_tokens", "total_tokens"];
+    const optional = ["cached_tokens"];
+    if (!required.every(key => image[key] === 0) ||
+        !zeroCounterObject(image.input_tokens_details, ["image_tokens", "text_tokens"])) return false;
+    return Object.entries(image).every(([key, count]) => {
+      if (required.includes(key) || optional.includes(key)) return count === 0;
+      if (key === "input_tokens_details" || key === "output_tokens_details") {
+        return zeroCounterObject(count, ["image_tokens", "text_tokens"]);
+      }
+      if (key === "cached_tokens_details") {
+        return zeroCounterObject(count, ["cached_image_tokens", "cached_text_tokens"]);
+      }
+      return false;
+    });
+  });
+}
+
 export function finalMeteredUsage(payload: unknown, model: string, onRejected?: (reason: string) => void): MeteredUsage | null {
   // Report only constant diagnostic codes; never the provider payload or learner text.
   const reject = (reason: string): null => {
@@ -37,8 +72,10 @@ export function finalMeteredUsage(payload: unknown, model: string, onRejected?: 
   const writes = record(details?.cache_write_tokens_details);
   if (writes && Object.values(writes).some((value) => value !== 0)) return reject("unsupported_cache_writes");
   if (usage?.total_tokens !== undefined && usage.total_tokens !== input + output) return reject("invalid_total_tokens");
-  const tools = record(usage?.tool_usage) ?? record(response.tool_usage);
-  if (tools && Object.values(tools).some((value) => value !== 0)) return reject("unsupported_tool_usage");
+  // Validate both locations: a zero-valued field must not mask a charged one.
+  if (!zeroHostedToolUsage(usage?.tool_usage) || !zeroHostedToolUsage(response.tool_usage)) {
+    return reject("unsupported_tool_usage");
+  }
   return {
     inputTokens: input,
     cachedTokens: cached,
