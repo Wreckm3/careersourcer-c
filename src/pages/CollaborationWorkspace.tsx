@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { UsernameEditor } from "@/components/career/UsernameEditor";
 import { ArrowLeft, ExternalLink, FileUp, LoaderCircle, MessageSquare, RefreshCw, Users, PanelLeft, ChevronDown, ListTodo, FolderOpen, X } from "lucide-react";
 import { toast } from "sonner";
@@ -57,7 +57,14 @@ function dateInputValue(value: string) {
 }
 
 export default function CollaborationWorkspace() {
+  const { user } = useAuth();
+  return <CollaborationWorkspacePage key={user?.id ?? "anonymous"} />;
+}
+
+function CollaborationWorkspacePage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedTeam = searchParams.get("team") ?? "";
   const { user, loading: authLoading } = useAuth();
   const { progress } = useProgress();
   const [home, setHome] = useState<TeamHome | null>(null);
@@ -65,7 +72,7 @@ export default function CollaborationWorkspace() {
   const [projectData, setProjectData] = useState<ProjectWorkspaceData | null>(null);
   const [projectError, setProjectError] = useState(false);
   const [studyFlow, setStudyFlow] = useState<StudyFlowData | null>(null);
-  const [teamId, setTeamId] = useState("");
+  const [teamId, setTeamId] = useState(requestedTeam);
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [infoOpen, setInfoOpen] = useState(() => {
@@ -213,6 +220,19 @@ export default function CollaborationWorkspace() {
     const index = teamData?.team.id === teamId ? teamData.members.findIndex(member => member.user_id === id) : -1;
     return index >= 0 ? `Member ${index + 1}` : "Group member";
   };
+  const [applicantData, setApplicantData] = useState<{ scope: string; names: Record<string, string> }>({ scope: "", names: {} });
+  useEffect(() => {
+    let active = true;
+    setApplicantData({ scope: handleScope, names: {} });
+    if (!manager || !activeTeam || !teamData || teamMembership?.user_id !== currentUserId) return () => { active = false; };
+    const ids = [...new Set(teamData.joinRequests.map(request => request.requester_id))];
+    if (ids.length) void supabase.from("pool_profiles").select("user_id,display_name").in("user_id", ids).then(({ data, error }) => {
+      if (!active || error) return;
+      setApplicantData({ scope: handleScope, names: Object.fromEntries((data ?? []).map(row => [row.user_id, row.display_name])) });
+    });
+    return () => { active = false; };
+  }, [manager, activeTeam, teamData, teamMembership, currentUserId, handleScope]);
+  const applicantNames = manager && applicantData.scope === handleScope ? applicantData.names : {};
   const currentScope: BriefScope = { userId: currentUserId, teamId, projectId };
   const roadmapOptions = studyFlow?.flow?.status === "active" && studyFlow.flow.active_roadmap
     ? studyFlow.flow.active_roadmap.objectives.flatMap((objective) =>
@@ -240,8 +260,12 @@ export default function CollaborationWorkspace() {
     if (error) throw error;
   }, "Join request withdrawn");
   const approveJoin = (requestId: string) => runAction(async () => {
-    const { error } = await supabase.rpc("approve_team_join_request", { _request_id: requestId });
+    const { data, error } = await supabase.rpc("approve_team_join_request", { _request_id: requestId });
     if (error) throw error;
+    if (!data) {
+      setRevision(value => value + 1);
+      throw new Error("This join request has expired. Ask the learner to request again.");
+    }
   }, "Member added");
   const declineJoin = (requestId: string) => runAction(async () => {
     const { error } = await supabase.rpc("decline_team_join_request", { _request_id: requestId });
@@ -341,22 +365,6 @@ export default function CollaborationWorkspace() {
                     </label>
                     <button disabled={busy} className="rounded-lg border border-border px-3 py-2 text-sm">Save team settings</button>
                   </form>}
-                  {!!teamData?.joinRequests.length && manager && (
-                    <div className="mt-5 border-t border-border pt-4">
-                      <h3 className="mb-2 text-sm font-bold">Join requests</h3>
-                      <div className="space-y-2">
-                        {teamData.joinRequests.map((request) => (
-                          <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3 text-sm">
-                            <span>Applicant {teamData.joinRequests.findIndex(item => item.id === request.id) + 1}</span>
-                            <div className="flex gap-2">
-                              <button disabled={busy} onClick={() => void approveJoin(request.id)} className="font-semibold text-primary">Approve</button>
-                              <button disabled={busy} onClick={() => void declineJoin(request.id)} className="text-muted-foreground">Decline</button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                   {!!teamData?.invitations.length && manager && (
                     <div className="mt-5 border-t border-border pt-4">
                       <h3 className="mb-2 text-sm font-bold">Pending invitations</h3>
@@ -530,6 +538,26 @@ export default function CollaborationWorkspace() {
               </section>
             ) : (
               <>
+                {manager && teamData?.team.id === teamId && teamMembership.user_id === currentUserId && (
+                  <section aria-label="Pending group join requests" className="shrink-0 border-b border-border bg-background px-4 py-3 sm:px-6">
+                    <details open>
+                      <summary className="cursor-pointer text-sm font-semibold">Join requests ({teamData.joinRequests.length})</summary>
+                      <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)} className="mt-2 text-xs font-semibold text-primary">Refresh requests</button>
+                      {!teamData.joinRequests.length && <p className="mt-2 text-xs text-muted-foreground">No pending requests.</p>}
+                      <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
+                        {teamData.joinRequests.map((request, index) => (
+                          <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3 text-sm">
+                            <div><p className="font-semibold">{applicantNames[request.requester_id] ?? ("Applicant " + (index + 1))}</p><p className="text-xs text-muted-foreground">Requested {new Date(request.created_at).toLocaleDateString()}</p></div>
+                            <div className="flex gap-2">
+                              <button type="button" disabled={busy} onClick={() => void approveJoin(request.id)} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">Approve request</button>
+                              <button type="button" disabled={busy} onClick={() => void declineJoin(request.id)} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold disabled:opacity-50">Decline</button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </section>
+                )}
                 <section className="flex min-h-0 min-w-0 flex-1 flex-col">
                   {!project && <p className="text-sm text-muted-foreground">{teamData?.projects.length ? "Choose a project to open its chat." : "Create a project to start a group conversation."}</p>}
                   {project && projectData && teamMembership?.user_id === currentUserId && sameBriefScope(projectData.scope, currentScope) && (
