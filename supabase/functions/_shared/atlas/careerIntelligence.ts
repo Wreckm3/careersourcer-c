@@ -49,23 +49,83 @@ export const CAREER_TOOLS: readonly ToolHint[] = [
   { name: "ElevenLabs", branches: ["content-creation", "video-editing", "animation", "game-development", "music-production"], keywords: ["elevenlabs", "voiceover", "voice over", "dialogue", "narration", "speech"], use: "Prototype narration or dialogue with permitted voices.", check: "Get consent for voice use and check commercial rights, plan limits and audio quality.", source: "https://elevenlabs.io/docs/overview/capabilities/text-to-speech" },
 ];
 
+function normalizedQuery(value: string) {
+  return value.toLowerCase().replace(/\bweb\s+sites?\b/g, "website")
+    .replace(/\b(websites|games|characters|models|assets|apps|videos|workflows|invoices|posters|interfaces|prototypes|clients|photos|images|captions|templates|pages|tools|leads|meshes)\b/g,
+      word => word === "meshes" ? "mesh" : word.slice(0, -1))
+    .replace(/[^a-z0-9+#]+/g, " ").trim();
+}
 function phraseMatch(text: string, term: string) {
-  const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim();
-  return (` ${clean(text)} `).includes(` ${clean(term)} `);
+  return (` ${normalizedQuery(text)} `).includes(` ${normalizedQuery(term)} `);
+}
+
+// Match the current request, not the learner's historically strongest branch.
+// Multiple matches stay ambiguous; the mentor may combine them.
+const TASK_DOMAINS: readonly [string, RegExp][] = [
+  ["web-development", /\b(website|landing page|web development|web app|client site|brochure site)\b/],
+  ["game-development", /\b(game|unity|unreal|godot|game dev)\b/],
+  ["blender-3d", /\b(blender|3d model|3d asset|3d character|mesh|modeling|modelling)\b/],
+  ["app-development", /\b(mobile app|native app|app development|flutter)\b/],
+  ["ai-automation", /\b(automation|automate|n8n|repetitive task|automated workflow)\b/],
+  ["ui-ux-design", /\b(ui|ux|wireframe|figma|interface design)\b/],
+  ["cybersecurity", /\b(cybersecurity|security audit|penetration testing)\b/],
+  ["graphic-design", /\b(graphic design|poster|logo|branding)\b/],
+  ["video-editing", /\b(video editing|edit video|caption|capcut)\b/],
+  ["content-creation", /\b(content creation|content creator|short video|social media content)\b/],
+  ["animation", /\b(animation|animate|animated character)\b/],
+  ["photography", /\b(photography|photo editing|product photo)\b/],
+  ["music-production", /\b(music production|audio production|voiceover|voice over|narration)\b/],
+  ["digital-marketing", /\b(digital marketing|marketing campaign|lead generation)\b/],
+  ["e-commerce", /\b(e commerce|ecommerce|online store|product listing)\b/],
+  ["entrepreneurship", /\b(entrepreneurship|business idea|business plan|startup)\b/],
+  ["personal-finance", /\b(personal finance|budgeting|expense tracker)\b/],
+  ["freelancing", /\b(freelancing|freelance)\b/],
+];
+function requestedDomains(text: string) {
+  const query = normalizedQuery(text.slice(0, 3200));
+  return TASK_DOMAINS.filter(([, pattern]) => pattern.test(query)).map(([domain]) => domain);
+}
+function workflowIntent(text: string) {
+  const query = normalizedQuery(text.slice(0, 3200));
+  if (/\b(without ai|no ai|avoid ai|don t use ai|do not use ai|manual only|by hand only|no tool recommendations|don t recommend tool|do not recommend tool)\b/.test(query)) return "manual";
+  if (/\b(ai|artificial intelligence|generative|ai assisted|ai powered)\b/.test(query) && /\b(build|develop|create|make|sell|generate|accelerate|automate|use|tool|workflow|recommend|help|model|edit|design|production|leverage)\b/.test(query)) return "explicit_ai";
+  if (/\b(build|develop|create|make|sell|generate|accelerate|automate|workflow|prototype|ship|deliver|launch|earn|monetize|monetise|save time|faster|shortcut|tool)\b/.test(query)) return "production";
+  return "ordinary";
 }
 
 export function chooseCareerTools(level: string, selectedPath: string | null, text: string) {
   if (level !== "pro") return [];
   const query = text.slice(0, 3200);
+  const intent = workflowIntent(query);
+  if (intent === "manual") return [];
+  const domains = requestedDomains(query);
   const ranked = CAREER_TOOLS.map(tool => {
     const matches = tool.keywords.filter(word => phraseMatch(query, word)).length;
     const named = phraseMatch(query, tool.name);
+    const domain = domains.some(branch => tool.branches.includes(branch));
     const active = selectedPath !== null && tool.branches.includes(selectedPath);
-    return { tool, score: (named ? 100 : 0) + matches * 10 + (active ? 1 : 0), relevant: matches > 0 || named || active };
+    const fallback = domains.length === 0 && intent !== "ordinary" && active;
+    return { tool, score: (named ? 100 : 0) + matches * 10 + (domain ? 4 : 0) + (active ? 1 : 0), relevant: named || matches > 0 || (domain && intent !== "ordinary") || fallback };
   }).filter(row => row.relevant).sort((a, b) => b.score - a.score);
-  // Explicit task keywords outrank the selected branch. The model uses these
-  // only when helpful, not as mandatory promotions or a live-search result.
   return ranked.slice(0, 2).map(({ tool }) => ({ name: tool.name, use: tool.use, check: tool.check, source: tool.source }));
+}
+
+// Compact server-owned routing hint. No generated actions, external calls,
+// new subscriptions, or automatic changes to a learner's saved roadmap.
+export function chooseProWorkflow(level: string, text: string) {
+  if (level !== "pro") return undefined;
+  const intent = workflowIntent(text);
+  if (intent !== "explicit_ai" && intent !== "production") return undefined;
+  const domains = requestedDomains(text);
+  let sequence: string | undefined;
+  if (domains.includes("web-development") && !domains.includes("game-development")) {
+    sequence = "Scope -> generate a small responsive draft -> refine and understand essential code -> test mobile, forms, permissions and accessibility -> deploy on a suitable host -> agree handover. Add a backend only when needed.";
+  } else if (domains.includes("game-development") || domains.includes("blender-3d")) {
+    sequence = "Scope one mechanic or asset -> reuse existing assets or generate a draft -> refine topology, scale, rig and rights as needed -> import and test on target hardware -> finish a playable sample or asset.";
+  } else if (domains.includes("ai-automation")) {
+    sequence = "Map repetitive work -> prototype with dummy data -> test failures and access controls -> keep human approval for consequential actions -> validate actual time saved.";
+  }
+  return { intent, ...(sequence && { sequence }) };
 }
 
 // Existing educational opportunity catalog, not verified vacancies or income.
@@ -75,7 +135,13 @@ export function chooseCareerExperiments(level: string, summary: ReturnType<typeo
     .sort((a, b) => (b.completedSessions > 0 ? b.completedSessions / Math.max(1,b.totalSessions) : 0) - (a.completedSessions > 0 ? a.completedSessions / Math.max(1,a.totalSessions) : 0));
   // Prefer a deliverable skill over a generic freelancing plan when available.
   const practical = candidates.filter(row => row.branch !== "freelancing");
-  return (practical.length ? practical : candidates).slice(0, 2).flatMap(row => {
+  const eligible = practical.length ? practical : candidates;
+  const requested = requestedDomains(query).filter(branch => branch !== "freelancing");
+  // A named deliverable matters more than the learner's highest completion ratio.
+  // When none of the requested branches has progress, suggest an educational trial.
+  const matching = eligible.filter(row => requested.includes(row.branch));
+  const focused = requested.length ? (matching.length ? matching : requested.map(branch => ({ branch }))) : eligible;
+  return focused.slice(0, 2).flatMap(row => {
     const experiment = CAREER_CATALOG.find(branch => branch.id === row.branch)?.experiment;
     return experiment ? [{ branch: row.branch, ...experiment }] : [];
   });
