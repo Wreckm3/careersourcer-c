@@ -131,6 +131,15 @@ type LocalTables = {
     expires_at: string;
     responded_at: string | null;
   }, "team_id" | "invited_by">;
+  team_recruitment: TableDefinition<{
+    team_id: string;
+    headline: string;
+    description: string;
+    branch: string;
+    roles: string[];
+    showcase: string;
+    published: boolean;
+  }, "team_id" | "headline" | "description" | "branch" | "roles">;
   team_join_requests: TableDefinition<{
     id: string;
     team_id: string;
@@ -139,6 +148,8 @@ type LocalTables = {
     created_at: string;
     expires_at: string;
     responded_at: string | null;
+    requested_role: string | null;
+    application_message: string | null;
   }, "team_id" | "requester_id">;
   team_projects: TableDefinition<{
     id: string;
@@ -234,6 +245,7 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  apply_to_team_recruitment: { Args: { _team_id: string; _role: string; _message: string }; Returns: string };
   atlas_my_operations: {
     Args: Record<PropertyKey, never>;
     Returns: { operation_id: string; kind: string; created_at: string; accounting_status: string }[];
