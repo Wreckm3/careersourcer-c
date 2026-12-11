@@ -570,6 +570,7 @@ function CollaborationWorkspacePage() {
                       teamMembers={teamData?.members ?? []}
                       handles={handles}
                       manager={manager}
+                      owner={owner}
                       userId={currentUserId}
                       data={projectData}
                       roadmapOptions={roadmapOptions}
@@ -645,6 +646,7 @@ function CollaborationWorkspacePage() {
     teamMembers: TeamMember[];
     handles: Record<string, string>;
     manager: boolean;
+    owner: boolean;
     userId: string;
     data: ProjectWorkspaceData;
     roadmapOptions: { id: string; title: string }[];
@@ -921,7 +923,7 @@ function CollaborationWorkspacePage() {
           </div>
         </section>
 
-        <CollaborationChat active={view === "chat"} projectName={props.project.name} data={props.data} userId={props.userId} label={label} busy={props.busy} onOpenFiles={() => setView("files")} onSendMessage={props.onSendMessage} onAction={props.onAction} />
+        <CollaborationChat atlasEnabledAt={props.project.atlas_enabled_at} atlasOwner={props.owner} active={view === "chat"} projectName={props.project.name} data={props.data} userId={props.userId} label={label} busy={props.busy} onOpenFiles={() => setView("files")} onSendMessage={props.onSendMessage} onAction={props.onAction} />
 
         <section hidden={view !== "updates"} className="shrink-0 px-4 sm:px-6">
           <details className="rounded-xl border border-border p-3">

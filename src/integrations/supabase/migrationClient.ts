@@ -159,6 +159,7 @@ type LocalTables = {
     description: string;
     objectives: string;
     status: LocalEnums["team_project_status"];
+    atlas_enabled_at: string | null;
     created_at: string;
     updated_at: string;
   }, "team_id" | "created_by" | "name">;
@@ -195,6 +196,7 @@ type LocalTables = {
     project_id: string;
     author_id: string;
     body: string;
+    atlas_reply_to: string | null;
     created_at: string;
   }, "team_id" | "project_id" | "author_id" | "body">;
   team_project_resources: TableDefinition<{
@@ -245,6 +247,7 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  set_team_atlas_enabled: { Args: { _project_id: string; _enabled: boolean }; Returns: boolean };
   apply_to_team_recruitment: { Args: { _team_id: string; _role: string; _message: string }; Returns: string };
   atlas_my_operations: {
     Args: Record<PropertyKey, never>;

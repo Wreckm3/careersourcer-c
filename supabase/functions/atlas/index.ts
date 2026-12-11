@@ -47,6 +47,7 @@ import {
   atlasStudyFlowStructuredOutput,
 } from "../_shared/atlas/studyflow.ts";
 import { extractAtlasStudyFlowText } from "../_shared/atlas/studyflowStream.ts";
+import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions } from "../_shared/atlas/teamChat.ts";
 
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
 const Lesson = z.object({ skillLevel: z.string().max(80), categoryId: z.string().max(120), branchId: z.string().max(120), lessonId: z.string().max(120), mission: z.string().max(1000), missionCompleted: z.boolean(), toolsLearned: z.array(z.string().max(80)).max(12), projectCompleted: z.string().max(300).nullable(), progress: z.object({ lessonIndex: z.number().int().nonnegative(), totalLessons: z.number().int().positive(), completedInBranch: z.number().int().nonnegative(), percentBranch: z.number().min(0).max(100), streakCurrent: z.number().int().nonnegative() }), nextMission: z.object({ id: z.string().max(120), title: z.string().max(200), mission: z.string().max(1000) }).nullable() });
@@ -60,6 +61,13 @@ const AtlasFeatureSchema = z.enum([
   "team_intelligence",
   "atlas_studio",
 ]);
+const TeamAtlasContext = z.object({
+  enabledAt: z.string().min(1).max(64), question: z.string().trim().min(1).max(2000),
+  project: z.object({name:z.string().max(120),description:z.string().max(500),objectives:z.string().max(500),status:z.string().max(40)}),
+  tasks: z.array(z.object({title:z.string().max(160),description:z.string().max(240),status:z.string().max(40),priority:z.string().max(40),due_at:z.string().nullable(),assigned:z.boolean()})).max(8),
+  milestones: z.array(z.object({title:z.string().max(160),description:z.string().max(200),status:z.string().max(40),due_at:z.string().nullable()})).max(5),
+  recentChat: z.array(z.object({speaker:z.enum(["Atlas","Team member"]),body:z.string().max(450)})).max(8),
+});
 const Request = z.object({
   messages: z.array(Message).min(1).max(12),
   requestId: z.string().uuid(),
@@ -67,10 +75,16 @@ const Request = z.object({
   feature: AtlasFeatureSchema.default("mentorship"),
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
   teamTaskId: z.string().uuid().optional(),
+  teamProjectMessageId: z.string().uuid().optional(),
   studyFlowOperation: z.enum(["generate", "revise", "assess"]).optional(),
   studyFlowInstruction: z.string().trim().min(1).max(1200).optional(),
   studyFlowEvidenceId: z.string().uuid().optional(),
 }).superRefine((request, context) => {
+  if (request.teamProjectMessageId && (
+    request.requestId !== request.teamProjectMessageId || request.feature !== "mentorship" || request.teamTaskId ||
+    request.studyFlowOperation || request.lessonContext != null || request.mentorStyle || request.messages.length !== 1 ||
+    request.messages[0]?.role !== "user" || request.messages[0]?.content !== TEAM_ATLAS_PLACEHOLDER
+  )) context.addIssue({code:"custom",path:["teamProjectMessageId"],message:"Invalid team Atlas request."});
   const planning = request.studyFlowOperation === "generate" || request.studyFlowOperation === "revise";
   if (planning && !request.studyFlowInstruction) {
     context.addIssue({ code: "custom", path: ["studyFlowInstruction"], message: "StudyFlow instructions are required." });
@@ -348,6 +362,20 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       }
     }
 
+    // Validate the saved message and project before rate/credit reservation.
+    // The requester funds this explicit pilot turn, not the team owner.
+    let teamAtlasContext: z.infer<typeof TeamAtlasContext> | null = null;
+    if (parsed.data.teamProjectMessageId) {
+      if (entitlements.tier !== "elite") return json({error:"Team Atlas requires Pro or complimentary Pro access. Your own credits fund each request.",upgrade:true},403);
+      if (generationAccessResult.error || generationAccessResult.data !== true) return json({error:"Atlas pilot access could not be verified."},403);
+      if (provider.provider !== "openai") return json({error:"Team Atlas is not enabled for this provider."},503);
+      const contextResult = await db.rpc("get_team_atlas_context", {_message_id:parsed.data.teamProjectMessageId});
+      if (contextResult.error) return json({error:"Team Atlas context is unavailable."},503);
+      const validated = TeamAtlasContext.safeParse(contextResult.data);
+      if (!validated.success) return json({error:"This mention is unavailable, already answered, or Atlas is not enabled for the project."},403);
+      teamAtlasContext = validated.data;
+    }
+    const requiredTier = teamAtlasContext ? "elite" : getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature);
     const { data: allowed, error: limitError } = await db.rpc("consume_atlas_request", { _limit: 12 });
     const rateLimit = resolveAtlasRateLimit(allowed, limitError);
     if (rateLimit === "unavailable") {
@@ -425,7 +453,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           _credits: route.worstCaseCredits,
           _max_output: route.maxOutputTokens,
           _input_token_bound: inputTokenBound,
-          _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
+          _required_tier: requiredTier,
         })
         : await service.rpc("atlas_reserve_authorized_metered_request", {
           _user_id: auth.user.id,
@@ -433,7 +461,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           _model: provider.model,
           _credits: route.worstCaseCredits,
           _max_output: route.maxOutputTokens,
-          _required_tier: getAtlasFeatureMinimumTier(parsed.data.feature as AtlasFeature),
+          _required_tier: requiredTier,
         });
       const data = reserve.data as {
         reserved?: boolean;
@@ -536,6 +564,24 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     };
     recoverSettlement = () => settleReservation("uncertain", "request_exception");
 
+    let selectedPath: string | null = null;
+    let assessmentTarget: {
+      lesson: unknown;
+      evidence: {
+        id: string;
+        roadmap_revision: number;
+        item_id: string;
+        evidence_text: string;
+        created_at: string;
+      };
+    } | null = null;
+    const operation = parsed.data.studyFlowOperation;
+    let instructions: string;
+    let input: {role:"user"|"assistant";content:string}[];
+    if (teamAtlasContext) {
+      instructions = teamAtlasInstructions({project:teamAtlasContext.project,tasks:teamAtlasContext.tasks,milestones:teamAtlasContext.milestones,recentChat:teamAtlasContext.recentChat});
+      input = [{role:"user",content:teamAtlasContext.question}];
+    } else {
     const progress = await db
       .from("user_progress")
       .select("selected_path,completed_sessions,streak_current")
@@ -554,7 +600,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       return json({ error: "Atlas learner context is temporarily unavailable." }, 503);
     }
 
-    const selectedPath = typeof progress.data?.selected_path === "string" ? progress.data.selected_path : null;
+    selectedPath = typeof progress.data?.selected_path === "string" ? progress.data.selected_path : null;
     const completedSessions = Array.isArray(progress.data?.completed_sessions)
       ? progress.data.completed_sessions.filter((id): id is string => typeof id === "string")
       : [];
@@ -601,16 +647,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       return json({ error: "Choose a learning path before creating a StudyFlow." }, 409);
     }
 
-    let assessmentTarget: {
-      lesson: unknown;
-      evidence: {
-        id: string;
-        roadmap_revision: number;
-        item_id: string;
-        evidence_text: string;
-        created_at: string;
-      };
-    } | null = null;
+
     if (parsed.data.studyFlowOperation === "assess" && selectedPath && parsed.data.studyFlowEvidenceId) {
       const { data: targetEvidence, error: targetEvidenceError } = await db
         .from("atlas_studyflow_evidence")
@@ -686,21 +723,21 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         evidence: item.evidence_text.slice(0, 320),
       })),
     };
-    const operation = parsed.data.studyFlowOperation;
-    const instructions = teamTaskContext
+    instructions = teamTaskContext
       ? teamTaskPrompt(studyContext)
       : operation === "assess" && assessmentTarget
         ? studyFlowAssessmentPrompt(studyContext, assessmentTarget.lesson, assessmentTarget.evidence)
         : operation === "generate" || operation === "revise"
           ? studyFlowPrompt(studyContext, operation, activeStudyFlow)
           : buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle));
-    const input: { role: "user" | "assistant"; content: string }[] = teamTaskContext
+    input = teamTaskContext
       ? [{ role: "user", content: "Recommend one practical learning exercise for my assigned team task." }]
       : operation === "assess"
         ? [{ role: "user", content: "Assess my saved evidence against the saved completion criteria." }]
         : operation
           ? [{ role: "user", content: parsed.data.studyFlowInstruction! }]
           : parsed.data.messages.map((m) => ({ role: m.role, content: m.content }));
+    }
     const structuredOutput = provider.provider === "groq" && operation
       ? atlasStudyFlowStructuredOutput(operation)
       : null;
@@ -850,6 +887,14 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         waitForProviderPersistence = result.waitForProviderPersistence;
       }
     } else {
+      if (teamAtlasContext) {
+        const refreshed = await db.rpc("get_team_atlas_context", {_message_id:parsed.data.teamProjectMessageId!});
+        const verified = TeamAtlasContext.safeParse(refreshed.data);
+        if (refreshed.error || !verified.success || verified.data.enabledAt !== teamAtlasContext.enabledAt) {
+          await settleReservation("failed","team_context_withdrawn");
+          return json({error:"Team Atlas access changed before dispatch. No AI request was sent."},403);
+        }
+      }
       dispatched = true;
       const upstream = await streamAtlasCompletion(provider, providerBody);
       if (!upstream.ok || !upstream.body) {
@@ -879,6 +924,26 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       );
     }
 
+    if (teamAtlasContext) {
+      // No answer is returned privately to the browser or posted until the
+      // complete provider response has validated usage and durable settlement.
+      let answer: string;
+      try {
+        if (!providerStream) throw new Error("No team reply stream");
+        answer = completedTeamAtlasAnswer(await new Response(providerStream).text());
+      } catch {
+        await settleReservation("uncertain","team_reply_incomplete");
+        return json({error:"Atlas did not complete the team reply. Nothing was posted. Check the request status before a new mention."},502);
+      }
+      await settleReservation(providerUsage && !providerFailureObserved ? "settled" : "uncertain","team_reply_terminal");
+      if (!providerUsage || providerFailureObserved) return json({error:"Atlas could not verify the team reply usage. Nothing was posted."},502);
+      const published = await service.rpc("publish_team_atlas_reply", {
+        _message_id:parsed.data.teamProjectMessageId!,_actor_id:auth.user.id,_enabled_at:teamAtlasContext.enabledAt,
+        _request_uuid:requestUuid,_body:answer,
+      });
+      if (published.error || typeof published.data !== "string") return json({error:"Atlas could not safely publish the reply. Refresh the group and check request status; provider usage may already have been charged."},503);
+      return json({replyId:published.data},200);
+    }
     if (operation) {
   try {
     const providerOutput = structuredProviderOutput ?? extractAtlasStudyFlowText(
