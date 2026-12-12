@@ -15,6 +15,7 @@ import { isEnabled } from "@/config/features";
 import { createAtlasConversationController } from "@/lib/atlas/conversationController";
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
+import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
 import { createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
@@ -101,6 +102,7 @@ export default function AtlasWorkspace() {
   const [composerFocusKey, setComposerFocusKey] = useState(0);
   const { style: mentorStyle, setStyle: setMentorStyle, persisted: mentorStylePersisted } = useAtlasMentorStyle(user?.id);
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
+  const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
@@ -180,6 +182,7 @@ export default function AtlasWorkspace() {
   const branchData = progress.selectedPath
     ? getBranch("technology", progress.selectedPath) ?? getBranch("business", progress.selectedPath) ?? getBranch("creative", progress.selectedPath)
     : undefined;
+  const experienceTheme = resolveAtlasExperienceTheme(branchData?.category.id, messages.filter(message => message.role === "user").slice(-1)[0]?.content);
   const nextLessonId = phases.phaseStates.find((state) => state.unlocked && !state.isComplete)?.nextLessonId ?? null;
   const nextLesson = nextLessonId && progress.selectedPath ? getLesson(progress.selectedPath, nextLessonId) : undefined;
   const progressPercent = branchData
@@ -435,7 +438,7 @@ export default function AtlasWorkspace() {
       setStoredProject(plan.memory.currentProject);
       setMessages([...plan.messages, { role: "assistant", content: "" }]);
 
-      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(mentorStyleEnabled ? { mentorStyle } : {}) }, (answer) => {
+      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}) }, (answer) => {
         setMessages([...plan.messages, { role: "assistant", content: answer }]);
       });
 
@@ -453,7 +456,7 @@ export default function AtlasWorkspace() {
     } finally {
       setStreaming(false);
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -586,7 +589,7 @@ export default function AtlasWorkspace() {
   );
 
   return (
-    <div className="atlas-workspace relative h-[100dvh] min-h-[32rem] overflow-hidden">
+    <div className="atlas-workspace relative h-[100dvh] min-h-[32rem] overflow-hidden" data-atlas-experience={experienceEnabled ? "v1" : undefined} data-atlas-theme={focusMode ? "neutral" : experienceTheme} data-atlas-focus={focusMode ? "true" : undefined}>
       <div className="flex h-full min-h-0">
         <motion.div
           ref={sidebarPanelRef}
@@ -616,7 +619,7 @@ export default function AtlasWorkspace() {
               >
                 <Menu />
               </Button>
-              <AtlasOrb state={orbState} size="compact" />
+              <AtlasOrb state={orbState} size="compact" enhanced={experienceEnabled} theme={experienceTheme} />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-atlas-foreground">Atlas 3.0</p>
                 <p className="hidden truncate text-xs text-atlas-muted sm:block">Learn. Build. Become.</p>
@@ -705,6 +708,9 @@ export default function AtlasWorkspace() {
                   mentorStylePersisted={mentorStylePersisted}
                   onPreparePrompt={preparePrompt}
                   orbState={orbState}
+                  experienceEnabled={experienceEnabled}
+                  experienceTheme={experienceTheme}
+                  focusMode={focusMode}
                   composerFocusKey={composerFocusKey}
                   onRetry={lastFailedPrompt ? retry : undefined}
                 />

@@ -57,6 +57,6 @@ test("edge routing wires guidance to conversation and planning, not assessment o
   const team = source.slice(source.indexOf("function teamTaskPrompt("), source.indexOf("function logProviderFailure("));
   assert.ok(planning.includes("STUDYFLOW_PROACTIVITY,"));
   assert.ok(!assessment.includes("PROACTIVITY") && !team.includes("PROACTIVITY"));
-  assert.ok(source.includes("buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle))"));
+  assert.ok(source.includes("buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle), parsed.data.experienceV1 === true)"));
   assert.ok(source.includes('operation === "assess" && assessmentTarget'));
 });

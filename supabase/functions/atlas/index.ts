@@ -74,12 +74,16 @@ const Request = z.object({
   lessonContext: Lesson.nullish(),
   feature: AtlasFeatureSchema.default("mentorship"),
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
+  experienceV1: z.literal(true).optional(),
   teamTaskId: z.string().uuid().optional(),
   teamProjectMessageId: z.string().uuid().optional(),
   studyFlowOperation: z.enum(["generate", "revise", "assess"]).optional(),
   studyFlowInstruction: z.string().trim().min(1).max(1200).optional(),
   studyFlowEvidenceId: z.string().uuid().optional(),
 }).superRefine((request, context) => {
+  if (request.experienceV1 && (request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId)) {
+    context.addIssue({ code: "custom", path: ["experienceV1"], message: "Interactive activities are only available in personal mentorship chat." });
+  }
   if (request.teamProjectMessageId && (
     request.requestId !== request.teamProjectMessageId || request.feature !== "mentorship" || request.teamTaskId ||
     request.studyFlowOperation || request.lessonContext != null || request.mentorStyle || request.messages.length !== 1 ||
@@ -729,7 +733,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         ? studyFlowAssessmentPrompt(studyContext, assessmentTarget.lesson, assessmentTarget.evidence)
         : operation === "generate" || operation === "revise"
           ? studyFlowPrompt(studyContext, operation, activeStudyFlow)
-          : buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle));
+          : buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle), parsed.data.experienceV1 === true);
     input = teamTaskContext
       ? [{ role: "user", content: "Recommend one practical learning exercise for my assigned team task." }]
       : operation === "assess"

@@ -515,3 +515,48 @@
     max-width: 100vw;
   }
 }
+
+
+/* Atlas Experience V1. All decoration is scoped to the opt-in workspace. */
+.atlas-workspace[data-atlas-experience="v1"] { --atlas-accent: 253 91% 78%; --atlas-experience-secondary: 195 90% 70%; }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-theme="technology"] { --atlas-accent: 194 92% 72%; --atlas-experience-secondary: 222 88% 76%; }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-theme="business"] { --atlas-accent: 151 72% 68%; --atlas-experience-secondary: 44 91% 75%; }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-theme="creative"] { --atlas-accent: 291 83% 81%; --atlas-experience-secondary: 326 87% 76%; }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-focus="true"] { --atlas-accent: 0 0% 75.294%; --atlas-experience-secondary: 0 0% 75.294%; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-orb-core {
+  background: radial-gradient(circle at 28% 20%, hsl(var(--atlas-accent) / .26), transparent 65%), radial-gradient(circle at 75% 80%, hsl(var(--atlas-experience-secondary) / .19), hsl(var(--atlas-surface)) 70%);
+  border-color: hsl(var(--atlas-accent) / .42);
+  box-shadow: 0 0 22px hsl(var(--atlas-accent) / .13), inset 0 1px 0 hsl(var(--atlas-accent) / .2);
+  transition: border-color 220ms ease;
+}
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-orb-halo {
+  position: absolute; inset: -12%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, hsl(var(--atlas-accent) / .12), transparent 68%);
+}
+.atlas-workspace[data-atlas-experience="v1"] .atlas-mark-processing .atlas-experience-orb-halo,
+.atlas-workspace[data-atlas-experience="v1"] .atlas-mark-streaming .atlas-experience-orb-halo { opacity: .95; animation: atlas-experience-glow 1.5s ease-in-out 3; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-float {
+  position: absolute; z-index: 2; pointer-events: none; display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 10px; color: hsl(var(--atlas-accent));
+  border: 1px solid hsl(var(--atlas-accent) / .28); background: hsl(var(--atlas-surface));
+  box-shadow: 0 4px 16px hsl(var(--atlas-background) / .5);
+  animation: atlas-experience-float 3s ease-in-out 2 both;
+}
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-float:nth-child(1) { left: -17px; top: 14%; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-float:nth-child(2) { right: -17px; top: 18%; animation-delay: .18s; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-float:nth-child(3) { right: -5px; bottom: 6%; animation-delay: .35s; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-card { animation: atlas-experience-enter 220ms ease-out both; }
+.atlas-workspace[data-atlas-experience="v1"] .atlas-experience-slider { accent-color: hsl(var(--atlas-accent)); }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-focus="true"] .atlas-experience-float,
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-focus="true"] .atlas-experience-orb-halo { display: none; }
+.atlas-workspace[data-atlas-experience="v1"][data-atlas-focus="true"] :is(.atlas-experience-card,.atlas-mark-logo,.atlas-orbit-ring) { animation: none !important; transition: none !important; }
+@keyframes atlas-experience-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@keyframes atlas-experience-glow { 0%,100% { opacity: .55; transform: scale(.95); } 50% { opacity: 1; transform: scale(1.08); } }
+@keyframes atlas-experience-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .atlas-workspace[data-atlas-experience="v1"] :is(.atlas-experience-card,.atlas-experience-float,.atlas-experience-orb-halo,.atlas-experience-orb-core,.atlas-mark-logo,.atlas-orbit-ring) { animation: none !important; transition: none !important; }
+}
+@media (max-width: 640px) {
+  .atlas-workspace[data-atlas-experience="v1"] :is(.atlas-experience-float,.atlas-experience-orb-halo,.atlas-mark-logo,.atlas-orbit-ring) { animation: none !important; }
+  .atlas-workspace[data-atlas-experience="v1"] .atlas-experience-float { width: 26px; height: 26px; }
+}
