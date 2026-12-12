@@ -14,7 +14,7 @@ test("activity prompt is opt-in and mentorship-only", () => {
   }
 });
 test("assistant card history stays readable and bounded; user messages remain unchanged", () => {
-  const raw = "Explanation.\n\n\`\`\`atlas-experience\n"+JSON.stringify({v:1,type:"quiz",question:"2+2?",options:["4","5"],correctIndex:0,explanation:"Add."})+"\n\`\`\`";
+  const raw = "Explanation.\n\n```atlas-experience\n"+JSON.stringify({v:1,type:"quiz",question:"2+2?",options:["4","5"],correctIndex:0,explanation:"Add."})+"\n```";
   const messages = [{role:"assistant" as const,content:raw},{role:"user" as const,content:raw}];
   const result = limitAtlasRequestMessages(messages);
   assert.match(result[0].content,/Answer: 4/); assert.doesNotMatch(result[0].content,/atlas-experience/);
