@@ -6,6 +6,8 @@ import { Link } from "react-router-dom";
 import type { AtlasConversationMessage } from "@/lib/atlas/types";
 import { MENTOR_STYLES, MENTOR_STYLE_LABELS, MENTOR_STYLE_DESCRIPTIONS, isMentorStyle, type MentorStyle } from "@/lib/atlas/mentorStyle";
 import { AtlasOrb } from "./AtlasOrb";
+import { AtlasExperienceCard } from "./AtlasExperienceCard";
+import { atlasExperiencePlainText, splitAtlasExperience, type AtlasExperienceTheme } from "@/lib/atlas/experience";
 import type { AtlasOrbState, AtlasResponseMode } from "./workspaceTypes";
 
 export interface AtlasConversationProps {
@@ -20,6 +22,9 @@ export interface AtlasConversationProps {
   onMentorStyleChange?: (style: MentorStyle) => void;
   mentorStylePersisted?: boolean;
   orbState: AtlasOrbState;
+  experienceEnabled?: boolean;
+  experienceTheme?: AtlasExperienceTheme;
+  focusMode?: boolean;
   composerFocusKey?: number;
   onDraftChange: (value: string) => void;
   onSubmit: () => void;
@@ -194,6 +199,9 @@ export function AtlasConversation({
   onMentorStyleChange,
   mentorStylePersisted = true,
   orbState,
+  experienceEnabled = false,
+  experienceTheme = "neutral",
+  focusMode = false,
   composerFocusKey = 0,
   onDraftChange,
   onSubmit,
@@ -206,7 +214,7 @@ export function AtlasConversation({
   const lastComposerFocusKey = useRef(composerFocusKey);
   const renderedMessageKeys = useRef(new Set<string>());
   const previousMessageCount = useRef(messages.length);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useReducedMotion() || (experienceEnabled && focusMode);
   const viewTransition = reducedMotion ? { duration: 0 } : { duration: 0.3, ease: atlasEase };
 
   const resizeTextarea = () => {
@@ -292,7 +300,7 @@ export function AtlasConversation({
               exit={reducedMotion ? undefined : { opacity: 0, y: -4 }}
               transition={viewTransition}
             >
-              <div className="atlas-welcome-orb"><AtlasOrb state={orbState} /></div>
+              <div className="atlas-welcome-orb"><AtlasOrb state={orbState} enhanced={experienceEnabled} theme={experienceTheme} showContextIcons={experienceEnabled && !focusMode} /></div>
               <p className="atlas-welcome-kicker mt-7 text-[11px] font-medium uppercase tracking-[0.28em] text-atlas-muted">Atlas 3.0</p>
               <h1 className="atlas-welcome-heading mt-3 font-display text-3xl font-semibold tracking-tight text-atlas-foreground sm:text-4xl">What&apos;s your next move?</h1>
               <p className="atlas-welcome-subtitle mt-3 text-sm text-atlas-muted sm:text-base">Your mentor. Your partner. Your potential.</p>
@@ -327,6 +335,7 @@ export function AtlasConversation({
                 const messageKey = `${message.role}-${index}`;
                 const isUser = message.role === "user";
                 const isPending = !isUser && !message.content && streaming;
+                const experience = !isUser ? splitAtlasExperience(message.content, streaming && index === messages.length - 1) : null;
                 const shouldEnter = !reducedMotion && !renderedMessageKeys.current.has(messageKey);
 
                 return (
@@ -345,10 +354,16 @@ export function AtlasConversation({
                           <span>Atlas</span>
                           {isPending && <span className="normal-case tracking-normal">thinking</span>}
                         </div>
-                        {isPending ? <TypingIndicator /> : <MarkdownMessage content={message.content} />}
+                        {isPending ? <TypingIndicator /> : <>
+                          <MarkdownMessage content={experience?.text ?? message.content} />
+                          {experienceEnabled && experience?.card && <AtlasExperienceCard key={message.content} card={experience.card} canPreparePrompt={!streaming && !draft.trim()} onPreparePrompt={preparePrompt} />}
+                          {!experienceEnabled && experience?.card && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-atlas-muted">{atlasExperiencePlainText(message.content).slice(experience.text.length).trim()}</p>}
+                          {experienceEnabled && experience?.state === "pending" && <p className="mt-2 text-xs text-atlas-muted" role="status">Preparing an interactive activity…</p>}
+                          {experienceEnabled && experience?.state === "invalid" && <p className="mt-2 text-xs text-atlas-muted">Interactive activity unavailable. The explanation above is still available.</p>}
+                        </>}
                         {!isPending && message.content && (
                           <div className="mt-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-                            <CopyButton value={message.content} />
+                            <CopyButton value={experience?.state === "pending" ? experience.text : atlasExperiencePlainText(message.content)} />
                           </div>
                         )}
                       </div>

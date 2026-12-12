@@ -1,4 +1,5 @@
 import type { AtlasConversationMessage } from "./types";
+import { atlasExperiencePlainText, splitAtlasExperience } from "./experience";
 
 export const MAX_ATLAS_REQUEST_MESSAGES = 12;
 
@@ -9,5 +10,8 @@ export const MAX_ATLAS_REQUEST_MESSAGES = 12;
 export function limitAtlasRequestMessages(
   messages: AtlasConversationMessage[],
 ): AtlasConversationMessage[] {
-  return messages.slice(-MAX_ATLAS_REQUEST_MESSAGES);
+  return messages.slice(-MAX_ATLAS_REQUEST_MESSAGES).map(message => {
+    if (message.role !== "assistant" || splitAtlasExperience(message.content).state === "none") return message;
+    return { ...message, content: atlasExperiencePlainText(message.content).slice(0, 2000) };
+  });
 }

@@ -15,6 +15,7 @@ type AtlasTransportRequest = Pick<AtlasTurnPlan["request"], "messages" | "lesson
   feature?: "mentorship";
   mentorStyle?: MentorStyle;
   teamTaskId?: string;
+  experienceV1?: true;
 };
 
 export async function streamAtlasResponse(
