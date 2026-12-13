@@ -104,6 +104,16 @@ authorizes activation. Never create synthetic approvals in a production database
      AND verified_until > now();
    ```
 
+   If Atlas reports that credits or verified pricing are unavailable, inspect
+   the sanitized `Atlas request reservation failed` Edge Function log. Its
+   `reason`, `provider`, and `model` identify the failed guard; `code` is set
+   only for an RPC error. `pricing_unavailable` means the exact model has no
+   currently verified rate row; `budget_unavailable` means its current wallet
+   grant/configuration is inconsistent; `rpc_error` requires checking the
+   reported PostgREST/PostgreSQL code and whether the matching migrations are
+   deployed. Do not repair these by changing a balance, inserting unverified
+   pricing, or bypassing the reservation function.
+
    Compare this maximum reservation and the planned five-call total against
    the currently configured individual and global daily spend headroom. Do
    not raise either cap to make the test pass.
