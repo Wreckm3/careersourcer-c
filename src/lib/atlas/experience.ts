@@ -59,7 +59,8 @@ export function validateAtlasExperience(value: unknown): AtlasExperience | null 
   }
 }
 
-/** Only a single reserved top-level terminal fence with readable preceding prose is a card.
+/** A single reserved top-level fence with readable preceding prose is a card.
+ * Preserve trailing prose too: the model may place its next action after the activity.
  * Ordinary Markdown/code stays unchanged. Never activate a card while a reply streams. */
 export function splitAtlasExperience(content: string, streaming = false): AtlasExperienceResult {
   if (!content.includes(FENCE)) return plain(content);
@@ -90,9 +91,11 @@ export function splitAtlasExperience(content: string, streaming = false): AtlasE
     const fallback = lines.slice(0, open.index).join("\n").trimEnd();
     return fallback.trim() ? { text: fallback, card: null, state: streaming ? "pending" : "invalid" } : plain(content);
   }
-  if (!candidate || lines.slice(candidate.end + 1).some(line => line.trim())) return plain(content);
-  const fallback = lines.slice(0, candidate.start).join("\n").trimEnd();
-  if (!fallback.trim()) return plain(content);
+  if (!candidate) return plain(content);
+  const before = lines.slice(0, candidate.start).join("\n").trimEnd();
+  if (!before.trim()) return plain(content);
+  const after = lines.slice(candidate.end + 1).join("\n").trim();
+  const fallback = after ? `${before}\n\n${after}` : before;
   if (streaming) return { text: fallback, card: null, state: "pending" };
   const raw = lines.slice(candidate.start + 1, candidate.end).join("\n");
   if (raw.length > ATLAS_EXPERIENCE_MAX_CHARS) return { text: fallback, card: null, state: "invalid" };

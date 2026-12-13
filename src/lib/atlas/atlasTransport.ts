@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import type { AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
 import type { AtlasTurnPlan } from "./types";
 import type { MentorStyle } from "./mentorStyle";
 import { mergeAtlasText, parseAtlasSseFrame, requireAtlasAnswer } from "./sse";
@@ -16,14 +17,17 @@ type AtlasTransportRequest = Pick<AtlasTurnPlan["request"], "messages" | "lesson
   mentorStyle?: MentorStyle;
   teamTaskId?: string;
   experienceV1?: true;
+  textAttachments?: AtlasTextAttachment[];
 };
 
 export async function streamAtlasResponse(
   request: AtlasTransportRequest,
   onDelta: (answer: string) => void,
+  expectedAttachmentUserId?: string,
 ): Promise<AtlasStreamResult> {
   const requestId = request.requestId ?? crypto.randomUUID();
   const { data: sessionData } = await supabase.auth.getSession();
+  if (request.textAttachments && (!expectedAttachmentUserId || sessionData.session?.user.id !== expectedAttachmentUserId)) throw new Error("Account changed. Reattach your files in the current account.");
   const res = await fetch(ATLAS_ENDPOINT, {
     method: "POST",
     headers: {
