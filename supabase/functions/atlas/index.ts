@@ -49,6 +49,8 @@ import {
 import { extractAtlasStudyFlowText } from "../_shared/atlas/studyflowStream.ts";
 import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions } from "../_shared/atlas/teamChat.ts";
 
+import { ATLAS_ATTACHMENT_GUIDANCE, attachAtlasText, validateAtlasAttachments } from "../_shared/atlas/attachments.ts";
+
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
 const Lesson = z.object({ skillLevel: z.string().max(80), categoryId: z.string().max(120), branchId: z.string().max(120), lessonId: z.string().max(120), mission: z.string().max(1000), missionCompleted: z.boolean(), toolsLearned: z.array(z.string().max(80)).max(12), projectCompleted: z.string().max(300).nullable(), progress: z.object({ lessonIndex: z.number().int().nonnegative(), totalLessons: z.number().int().positive(), completedInBranch: z.number().int().nonnegative(), percentBranch: z.number().min(0).max(100), streakCurrent: z.number().int().nonnegative() }), nextMission: z.object({ id: z.string().max(120), title: z.string().max(200), mission: z.string().max(1000) }).nullable() });
 const AtlasFeatureSchema = z.enum([
@@ -75,12 +77,16 @@ const Request = z.object({
   feature: AtlasFeatureSchema.default("mentorship"),
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
   experienceV1: z.literal(true).optional(),
+  textAttachments: z.array(z.object({ name: z.string().max(100), text: z.string().max(6000) }).strict()).min(1).max(3).optional(),
   teamTaskId: z.string().uuid().optional(),
   teamProjectMessageId: z.string().uuid().optional(),
   studyFlowOperation: z.enum(["generate", "revise", "assess"]).optional(),
   studyFlowInstruction: z.string().trim().min(1).max(1200).optional(),
   studyFlowEvidenceId: z.string().uuid().optional(),
 }).superRefine((request, context) => {
+  if (request.textAttachments && (!validateAtlasAttachments(request.textAttachments) || request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId || request.messages.at(-1)?.role !== "user")) {
+    context.addIssue({ code: "custom", path: ["textAttachments"], message: "Invalid personal mentorship text attachments." });
+  }
   if (request.experienceV1 && (request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId)) {
     context.addIssue({ code: "custom", path: ["experienceV1"], message: "Interactive activities are only available in personal mentorship chat." });
   }
@@ -741,6 +747,11 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         : operation
           ? [{ role: "user", content: parsed.data.studyFlowInstruction! }]
           : parsed.data.messages.map((m) => ({ role: m.role, content: m.content }));
+    }
+    if (parsed.data.textAttachments) {
+      const last = input[input.length - 1];
+      input = [...input.slice(0, -1), { role: "user", content: attachAtlasText(last.content, parsed.data.textAttachments) }];
+      instructions += "\n\n" + ATLAS_ATTACHMENT_GUIDANCE;
     }
     const structuredOutput = provider.provider === "groq" && operation
       ? atlasStudyFlowStructuredOutput(operation)

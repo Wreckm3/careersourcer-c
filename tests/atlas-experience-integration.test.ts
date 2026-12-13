@@ -10,6 +10,11 @@ test("activity prompt is opt-in and mentorship-only", () => {
     const fresh = buildAtlasConversationInstructions(level, {}, null, "mentorship", "", true);
     assert.equal(fresh.replace(ATLAS_EXPERIENCE_V1_GUIDANCE+"\n\n", ""), old);
     assert.equal(fresh.split(ATLAS_EXPERIENCE_V1_GUIDANCE).length, 2);
+    assert.ok(fresh.indexOf(ATLAS_EXPERIENCE_V1_GUIDANCE) > fresh.indexOf("Every answer ends with"));
+    assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /next action and time estimate must end the readable prose/);
+    assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /automatically, even if the learner did not ask/);
+    assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /mindmap for skill relationships/);
+    assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /Respect plain-text requests/);
     assert.doesNotMatch(buildAtlasConversationInstructions(level, {}, null, "team", "", true), /atlas-experience/);
   }
 });
@@ -35,7 +40,7 @@ test("card renderer is local; suggestions only prepare a reviewed draft", () => 
   assert.match(source,/disabled=\{!canPreparePrompt\}/);
   assert.match(source,/onPreparePrompt\(option.prompt\)/);
   const conversation = read("src/components/atlas/AtlasConversation.tsx");
-  assert.match(conversation,/canPreparePrompt=\{!streaming && !draft.trim\(\)\}/);
+  assert.match(conversation,/canPreparePrompt=\{!streaming && !draft.trim\(\) && !files.length && !fileBusy\}/);
   assert.match(conversation,/splitAtlasExperience\(message.content, streaming && index === messages.length - 1\)/);
   assert.match(read("src/index.css"),/prefers-reduced-motion: reduce/);
 });
