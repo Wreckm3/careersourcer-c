@@ -1,7 +1,9 @@
 import { isValidElement, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, Lock, RotateCcw, Send, Paperclip, X, FileText } from "lucide-react";
-import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, validateAtlasAttachments, type AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
+import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_MAX_CHARS, validateAtlasAttachments, type AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
 import { atlasFileKind, readAtlasReferenceFile } from "@/lib/atlas/mediaExtract";
+import { findYouTubeVideoIds, mismatchedYouTubeTranscript, youtubeTranscriptName } from "../../../supabase/functions/_shared/atlas/youtube";
+import { AtlasYouTubeReference } from "./AtlasYouTubeReference";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { Link } from "react-router-dom";
@@ -221,6 +223,16 @@ export function AtlasConversation({
   const [files, setFiles] = useState<AtlasTextAttachment[]>([]);
   const [fileBusy, setFileBusy] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+  const youtubeIds = attachmentsEnabled ? findYouTubeVideoIds(draft) : [];
+  const youtubeMismatch = attachmentsEnabled && mismatchedYouTubeTranscript(youtubeIds, files);
+  const attachTranscript = (attachment: AtlasTextAttachment) => {
+    if (!attachmentsEnabled || streaming || reading.current || accessLocked) return false;
+    const next = [...files, attachment];
+    if (!validateAtlasAttachments(next)) { setFileError("Choose distinct files within the existing three-file and 6,000-character limits."); return false; }
+    setFiles(next);
+    setFileError(null);
+    return true;
+  };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const selectFiles = async (incoming: File[]) => {
     if (!attachmentsEnabled || streaming || reading.current || !incoming.length) return;
@@ -295,7 +307,7 @@ export function AtlasConversation({
   };
 
   const submit = () => {
-    if ((!draft.trim() && !(attachmentsEnabled && files.length)) || streaming || reading.current) return;
+    if ((!draft.trim() && !(attachmentsEnabled && files.length)) || streaming || reading.current || youtubeMismatch) return;
     onSubmit(attachmentsEnabled && files.length ? files : undefined);
     setFiles([]);
     setFileError(null);
@@ -428,6 +440,9 @@ export function AtlasConversation({
             </div>
           )}
           {attachmentsEnabled && <div className="mb-2 space-y-2">
+            {youtubeIds.length === 1 && <AtlasYouTubeReference key={youtubeIds[0]} videoId={youtubeIds[0]} availableChars={ATLAS_ATTACHMENT_MAX_CHARS - files.reduce((sum, file) => sum + file.text.length, 0)} disabled={streaming || fileBusy || accessLocked || files.length >= ATLAS_ATTACHMENT_MAX_FILES || youtubeMismatch} attached={files.some(file => file.name === youtubeTranscriptName(youtubeIds[0]))} onAttach={attachTranscript} />}
+            {youtubeIds.length > 1 && <p role="status" className="text-xs text-atlas-muted">To import a transcript, use one YouTube video link per draft.</p>}
+            {youtubeMismatch && <p role="alert" className="text-xs text-atlas-foreground">The attached YouTube transcript belongs to a different video. Remove it or restore its matching video link before sending.</p>}
             {!!files.length && <div className="flex flex-wrap gap-2">{files.map(file => <div key={file.name} className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-atlas-border bg-atlas-surface px-2 py-1.5 text-xs text-atlas-foreground">
               <FileText className="h-4 w-4 shrink-0 text-atlas-accent" aria-hidden="true" />
               <span className="min-w-0 truncate" title={file.name}>{file.name} <span className="text-atlas-muted">· {atlasFileKind(file.name)}</span></span>
@@ -469,7 +484,7 @@ export function AtlasConversation({
             />
             <button
               type="submit"
-              disabled={streaming || fileBusy || (!draft.trim() && !(attachmentsEnabled && files.length))}
+              disabled={streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length))}
               className="atlas-send-button grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-atlas-accent text-atlas-button-foreground disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent focus-visible:ring-offset-2 focus-visible:ring-offset-atlas-surface"
               aria-label={streaming ? "Atlas is responding" : "Send message"}
             >

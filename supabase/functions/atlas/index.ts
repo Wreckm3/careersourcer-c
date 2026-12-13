@@ -50,6 +50,7 @@ import { extractAtlasStudyFlowText } from "../_shared/atlas/studyflowStream.ts";
 import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions } from "../_shared/atlas/teamChat.ts";
 
 import { ATLAS_ATTACHMENT_GUIDANCE, attachAtlasText, validateAtlasAttachments } from "../_shared/atlas/attachments.ts";
+import { ATLAS_YOUTUBE_GUIDANCE, findYouTubeVideoIds } from "../_shared/atlas/youtube.ts";
 
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
 const Lesson = z.object({ skillLevel: z.string().max(80), categoryId: z.string().max(120), branchId: z.string().max(120), lessonId: z.string().max(120), mission: z.string().max(1000), missionCompleted: z.boolean(), toolsLearned: z.array(z.string().max(80)).max(12), projectCompleted: z.string().max(300).nullable(), progress: z.object({ lessonIndex: z.number().int().nonnegative(), totalLessons: z.number().int().positive(), completedInBranch: z.number().int().nonnegative(), percentBranch: z.number().min(0).max(100), streakCurrent: z.number().int().nonnegative() }), nextMission: z.object({ id: z.string().max(120), title: z.string().max(200), mission: z.string().max(1000) }).nullable() });
@@ -62,6 +63,25 @@ const AtlasFeatureSchema = z.enum([
   "opportunities",
   "team_intelligence",
   "atlas_studio",
+]);
+const RESERVATION_REASON_CODES = new Set([
+  "age_eligibility_required",
+  "budget_unavailable",
+  "closed_pilot",
+  "duplicate_request",
+  "entitlement_required",
+  "generation_unavailable",
+  "groq_disabled",
+  "input_too_large",
+  "insufficient_credits",
+  "monthly_spending_limit",
+  "pricing_unavailable",
+  "provider_cooldown",
+  "provider_eligibility_required",
+  "rate_limited",
+  "spending_limit",
+  "reserve_pacing",
+  "wallet_unavailable",
 ]);
 const TeamAtlasContext = z.object({
   enabledAt: z.string().min(1).max(64), question: z.string().trim().min(1).max(2000),
@@ -454,6 +474,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     let requestUuid: string | null = null;
     let reservationReason: string | null = null;
     let reservationError = false;
+    let reservationErrorCode: string | null = null;
     let reservationRetryAfter: number | null = null;
     const reserveRequest = async (inputTokenBound?: number) => {
       const reserve = provider.provider === "groq"
@@ -482,6 +503,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       } | null;
       if (reserve.error || !data?.reserved || data.duplicate || !data.request_uuid) {
         reservationError = !!reserve.error;
+        reservationErrorCode = reserve.error?.code ?? null;
         reservationReason = data?.duplicate ? "duplicate_request" : data?.reason ?? null;
         reservationRetryAfter = data?.retry_after ?? null;
         return false;
@@ -491,7 +513,16 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     };
     const reservationFailure = () => {
       const reason = reservationReason;
-      if (reservationError) console.error("Atlas request reservation failed");
+      console.error("Atlas request reservation failed", {
+        reason: reservationError
+          ? "rpc_error"
+          : reason && RESERVATION_REASON_CODES.has(reason) ? reason : "unknown_reason",
+        code: reservationErrorCode && /^[A-Z0-9]{5,8}$/.test(reservationErrorCode)
+          ? reservationErrorCode
+          : null,
+        provider: provider.provider,
+        model: provider.model,
+      });
       const headers: Record<string, string> = {};
       if (reason === "provider_cooldown") {
         headers["Retry-After"] = String(
@@ -747,6 +778,10 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         : operation
           ? [{ role: "user", content: parsed.data.studyFlowInstruction! }]
           : parsed.data.messages.map((m) => ({ role: m.role, content: m.content }));
+    }
+    const latestYouTubeMessage = parsed.data.messages.at(-1);
+    if (parsed.data.feature === "mentorship" && !operation && !teamTaskContext && !parsed.data.teamProjectMessageId && latestYouTubeMessage?.role === "user" && (findYouTubeVideoIds(latestYouTubeMessage.content).length > 0 || parsed.data.textAttachments?.some(file => /^youtube-[A-Za-z0-9_-]{11}\.txt$/.test(file.name)))) {
+      instructions += "\n\n" + ATLAS_YOUTUBE_GUIDANCE;
     }
     if (parsed.data.textAttachments) {
       const last = input[input.length - 1];
