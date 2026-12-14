@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { UsernameEditor } from "@/components/career/UsernameEditor";
+import { FounderDashboardButton } from "@/components/atlas/FounderLearnerAnalytics";
 import { motion } from "framer-motion";
 import { ArrowLeft, Trophy, Flame, CheckCircle2, LogOut, Mail, Pencil, Check, Monitor, Briefcase, Palette, Link2 } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
@@ -130,6 +131,7 @@ export default function Profile() {
           <ArrowLeft className="w-4 h-4" /> Back
         </motion.button>
 
+        <FounderDashboardButton />
         <motion.div className="flex items-start justify-between gap-4 mb-2" {...fadeUp(0.05)}>
           <div className="flex-1 min-w-0">
             {editing ? (
