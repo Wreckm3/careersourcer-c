@@ -108,7 +108,7 @@ export default function AtlasWorkspace() {
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const attachmentsEnabled = import.meta.env.VITE_ATLAS_ATTACHMENTS_ENABLED === "true";
-  const visionEnabled = import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
+  const visionEnabled = !atlasTierLoading && isFounder && import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
