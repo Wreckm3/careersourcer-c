@@ -32,7 +32,7 @@ test("conversation-first workspace keeps StudyFlow in the optional learning cont
 
 test("explicit roadmap requests open learning context and preserve StudyFlow generation guards", () => {
   const workspace = readAtlasSource("../src/pages/AtlasWorkspace.tsx");
-  assert.match(workspace, /const requestedRoadmap\s*=\s*!retryAttempt\s*&&\s*!files\?\.length\s*\?\s*roadmapRequest\(trimmed\)\s*:\s*null/);
+  assert.match(workspace, /const requestedRoadmap\s*=\s*!retryAttempt\s*&&\s*!files\?\.length\s*&&\s*!vision\s*\?\s*roadmapRequest\(trimmed\)\s*:\s*null/);
   const route = workspace.match(/if\s*\(requestedRoadmap\s*&&\s*studyFlowBranchId\)\s*\{[\s\S]*?await handleGenerateStudyFlow\([^\n]+\);\s*return;\s*\}/)?.[0] ?? "";
   assert.ok(route, "Explicit roadmap requests must use the StudyFlow route");
   assert.match(route, /openContextPanel\(\s*["']learning["']\s*\)/);

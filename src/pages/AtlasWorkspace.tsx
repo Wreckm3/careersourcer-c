@@ -16,6 +16,7 @@ import { createAtlasConversationController } from "@/lib/atlas/conversationContr
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
 import type { AtlasTextAttachment } from "../../supabase/functions/_shared/atlas/attachments";
+import type { AtlasVisualReference } from "../../supabase/functions/_shared/atlas/vision";
 import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
@@ -100,12 +101,14 @@ export default function AtlasWorkspace() {
     messages: AtlasConversationMessage[];
     userId: string;
     textAttachments?: AtlasTextAttachment[];
+    visualReference?: AtlasVisualReference;
   } | null>(null);
   const [composerFocusKey, setComposerFocusKey] = useState(0);
   const { style: mentorStyle, setStyle: setMentorStyle, persisted: mentorStylePersisted } = useAtlasMentorStyle(user?.id);
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const attachmentsEnabled = import.meta.env.VITE_ATLAS_ATTACHMENTS_ENABLED === "true";
+  const visionEnabled = import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
@@ -416,15 +419,17 @@ export default function AtlasWorkspace() {
     setMobileDrawer(null);
   }, [messages, streaming]);
 
-  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[]) => {
+  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[], selectedVision?: AtlasVisualReference) => {
     const files = retryAttempt?.textAttachments ?? selectedFiles;
+    const vision = retryAttempt?.visualReference ?? selectedVision;
+    if (vision && !visionEnabled) return;
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
-    const trimmed = rawInput.trim() || (files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
+    const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
     if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
-    const requestedRoadmap = !retryAttempt && !files?.length ? roadmapRequest(trimmed) : null;
+    const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
       openContextPanel("learning");
       if (!studyFlowReady || studyFlowError) {
@@ -447,7 +452,7 @@ export default function AtlasWorkspace() {
     const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     const accountId = controllerContext.userId;
-    const attachmentTurn = Boolean(files?.length);
+    const attachmentTurn = Boolean(files?.length || vision);
     if (attachmentTurn && attachmentAccount.current !== accountId) return;
     if (attachmentTurn) attachmentOperation.current = requestId;
     const current = () => !attachmentTurn || (attachmentAccount.current === accountId && attachmentOperation.current === requestId);
@@ -464,7 +469,7 @@ export default function AtlasWorkspace() {
       setStoredProject(plan.memory.currentProject);
       setMessages([...plan.messages, { role: "assistant", content: "" }]);
 
-      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}), ...(attachmentTurn ? { textAttachments: files } : {}) }, (answer) => {
+      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}), ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) }, (answer) => {
         if (current()) setMessages([...plan.messages, { role: "assistant", content: answer }]);
       }, attachmentTurn ? accountId : undefined);
 
@@ -476,7 +481,7 @@ export default function AtlasWorkspace() {
       if (!current()) return;
       const failure = caught as Error & { upgrade?: boolean };
       setMessages(pendingMessages ?? priorMessages);
-      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}) });
+      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
       setError({
         message: failure.message || "Network problem reaching Atlas. Try again.",
         upgrade: failure.upgrade,
@@ -488,7 +493,7 @@ export default function AtlasWorkspace() {
         setStreaming(false);
       }
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -729,10 +734,11 @@ export default function AtlasWorkspace() {
                 <AtlasConversation
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
+                  visionEnabled={visionEnabled}
                   messages={messages}
                   draft={draft}
                   onDraftChange={setDraft}
-                  onSubmit={files => void send(draft, undefined, files)}
+                  onSubmit={(files, vision) => void send(draft, undefined, files, vision)}
                   streaming={streaming || studyFlowBusy}
                   error={error?.message ?? null}
                   errorCanUpgrade={Boolean(error?.upgrade)}

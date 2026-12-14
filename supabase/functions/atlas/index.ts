@@ -51,6 +51,7 @@ import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions
 
 import { ATLAS_ATTACHMENT_GUIDANCE, attachAtlasText, validateAtlasAttachments } from "../_shared/atlas/attachments.ts";
 import { ATLAS_YOUTUBE_GUIDANCE, findYouTubeVideoIds } from "../_shared/atlas/youtube.ts";
+import { ATLAS_VISION_GUIDANCE, ATLAS_VISION_MAX_DATA_URL, ATLAS_VISION_REQUEST_BYTES, atlasVisionInput, validateAtlasVisual, readAtlasBoundedJson } from "../_shared/atlas/vision.ts";
 
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
 const Lesson = z.object({ skillLevel: z.string().max(80), categoryId: z.string().max(120), branchId: z.string().max(120), lessonId: z.string().max(120), mission: z.string().max(1000), missionCompleted: z.boolean(), toolsLearned: z.array(z.string().max(80)).max(12), projectCompleted: z.string().max(300).nullable(), progress: z.object({ lessonIndex: z.number().int().nonnegative(), totalLessons: z.number().int().positive(), completedInBranch: z.number().int().nonnegative(), percentBranch: z.number().min(0).max(100), streakCurrent: z.number().int().nonnegative() }), nextMission: z.object({ id: z.string().max(120), title: z.string().max(200), mission: z.string().max(1000) }).nullable() });
@@ -98,6 +99,7 @@ const Request = z.object({
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
   experienceV1: z.literal(true).optional(),
   textAttachments: z.array(z.object({ name: z.string().max(100), text: z.string().max(6000) }).strict()).min(1).max(3).optional(),
+  visualReference: z.object({ kind: z.enum(["image", "video"]), dataUrl: z.string().max(ATLAS_VISION_MAX_DATA_URL), timestampsMs: z.array(z.number().int().min(0).max(60000)).max(4) }).strict().optional(),
   teamTaskId: z.string().uuid().optional(),
   teamProjectMessageId: z.string().uuid().optional(),
   studyFlowOperation: z.enum(["generate", "revise", "assess"]).optional(),
@@ -106,6 +108,9 @@ const Request = z.object({
 }).superRefine((request, context) => {
   if (request.textAttachments && (!validateAtlasAttachments(request.textAttachments) || request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId || request.messages.at(-1)?.role !== "user")) {
     context.addIssue({ code: "custom", path: ["textAttachments"], message: "Invalid personal mentorship text attachments." });
+  }
+  if (request.visualReference && (!validateAtlasVisual(request.visualReference) || request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId || request.messages.at(-1)?.role !== "user")) {
+    context.addIssue({ code: "custom", path: ["visualReference"], message: "Invalid personal mentorship visual reference." });
   }
   if (request.experienceV1 && (request.feature !== "mentorship" || request.teamTaskId || request.teamProjectMessageId || request.studyFlowOperation || request.studyFlowInstruction || request.studyFlowEvidenceId)) {
     context.addIssue({ code: "custom", path: ["experienceV1"], message: "Interactive activities are only available in personal mentorship chat." });
@@ -300,7 +305,8 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
   if (req.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
   const contentLength = Number(req.headers.get("Content-Length") ?? "0");
-  if (Number.isFinite(contentLength) && contentLength > 128000) {
+  const maxRequestBytes = Deno.env.get("ATLAS_VISION_PILOT_ENABLED") === "true" ? ATLAS_VISION_REQUEST_BYTES : 128000;
+  if (Number.isFinite(contentLength) && contentLength > maxRequestBytes) {
     return json({ error: "Request too large." }, 413);
   }
 
@@ -315,9 +321,11 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     const { data: auth, error: authError } = await db.auth.getUser();
     if (authError || !auth.user) return json({ error: "Session expired. Sign in again." }, 401);
 
-    const body = await req.json().catch(() => null);
-    const parsed = Request.safeParse(body);
+    const received = await readAtlasBoundedJson(req, maxRequestBytes);
+    if (!received) return json({ error: "Invalid or oversized Atlas request." }, 400);
+    const parsed = Request.safeParse(received.body);
     if (!parsed.success) return json({ error: "Invalid Atlas request." }, 400);
+    if (!parsed.data.visualReference && received.bytes > 128000) return json({ error: "Request too large." }, 413);
 
     // Check product onboarding eligibility before any request-rate, credit,
     // allowance, or metering work. An ineligible request must not consume a
@@ -390,6 +398,13 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           : atlasProviderEligibilityError(providerEligibility.data);
         return json(explanation, providerEligibility.error ? 503 : 403);
       }
+    }
+
+    if (parsed.data.visualReference) {
+      if (Deno.env.get("ATLAS_VISION_PILOT_ENABLED") !== "true" || founderEntitlementResult.error || founderEntitlementResult.data !== true || generationAccessResult.error || generationAccessResult.data !== true) {
+        return json({ error: "Atlas visual analysis is not enabled for this account." }, 403);
+      }
+      if (provider.provider !== "openai" || provider.model !== ATLAS_BETA_MODEL) return json({ error: "Visual analysis is unavailable for this provider." }, 503);
     }
 
     // Validate the saved message and project before rate/credit reservation.
@@ -791,9 +806,10 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     const structuredOutput = provider.provider === "groq" && operation
       ? atlasStudyFlowStructuredOutput(operation)
       : null;
+    if (parsed.data.visualReference) instructions += "\n\n" + ATLAS_VISION_GUIDANCE;
     const providerBody = {
       instructions,
-      input,
+      input: parsed.data.visualReference ? atlasVisionInput(input, parsed.data.visualReference) : input,
       reasoning: route.level === "instant" ? { effort: "none" } : { effort: "low" },
       prompt_cache_options: { mode: "explicit" },
       text: operation
@@ -806,7 +822,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     if (new TextEncoder().encode(JSON.stringify({
       ...providerBody,
       structuredOutput,
-    })).length > 128000) {
+    })).length > (parsed.data.visualReference ? ATLAS_VISION_REQUEST_BYTES : 128000)) {
       await settleReservation("failed", "context_too_large");
       return json({ error: "Atlas context is too large for this request." }, 413);
     }

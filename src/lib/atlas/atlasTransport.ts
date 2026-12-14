@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
+import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
 import type { AtlasTurnPlan } from "./types";
 import type { MentorStyle } from "./mentorStyle";
 import { mergeAtlasText, parseAtlasSseFrame, requireAtlasAnswer } from "./sse";
@@ -18,6 +19,7 @@ type AtlasTransportRequest = Pick<AtlasTurnPlan["request"], "messages" | "lesson
   teamTaskId?: string;
   experienceV1?: true;
   textAttachments?: AtlasTextAttachment[];
+  visualReference?: AtlasVisualReference;
 };
 
 export async function streamAtlasResponse(
@@ -27,7 +29,7 @@ export async function streamAtlasResponse(
 ): Promise<AtlasStreamResult> {
   const requestId = request.requestId ?? crypto.randomUUID();
   const { data: sessionData } = await supabase.auth.getSession();
-  if (request.textAttachments && (!expectedAttachmentUserId || sessionData.session?.user.id !== expectedAttachmentUserId)) throw new Error("Account changed. Reattach your files in the current account.");
+  if ((request.textAttachments || request.visualReference) && (!expectedAttachmentUserId || sessionData.session?.user.id !== expectedAttachmentUserId)) throw new Error("Account changed. Reattach your files in the current account.");
   const res = await fetch(ATLAS_ENDPOINT, {
     method: "POST",
     headers: {
