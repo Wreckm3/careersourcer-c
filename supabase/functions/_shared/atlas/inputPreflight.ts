@@ -1,11 +1,12 @@
-// Beta model: text only, no tools, no prior response IDs, no cache breakpoints.
+// Beta model: text and explicitly gated visual references, no tools, prior response IDs or cache breakpoints.
+import type { AtlasVisionInputPart } from "./vision.ts";
 export const ATLAS_BETA_MODEL = "gpt-6-luna";
 export const ATLAS_MAX_INPUT_TOKENS = 16000;
 const INPUT_SAFETY_MARGIN = 256;
 
 export async function checkAtlasLunaInput(
   apiKey: string,
-  body: { instructions: string; input: { role: string; content: string }[]; reasoning: unknown; text: unknown },
+  body: { instructions: string; input: { role: string; content: string | AtlasVisionInputPart[] }[]; reasoning: unknown; text: unknown },
   ceiling: number,
   fetcher: typeof fetch = fetch,
 ): Promise<"allowed" | "too_large" | "unavailable"> {

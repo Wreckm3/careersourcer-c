@@ -197,6 +197,9 @@ jobs:
       - name: Run YouTube reference tests
         run: npx tsx --test tests/atlas-youtube.test.ts
 
+      - name: Run Atlas vision pilot tests
+        run: npx tsx --test tests/atlas-vision.test.ts
+
       - name: Run Groq adapter tests
         run: npx tsx --test tests/atlas-groq-provider.test.ts tests/atlas-groq-preflight.test.ts tests/atlas-groq-tokenizer.test.ts tests/atlas-groq-dispatch.test.ts tests/atlas-groq-quota-feasibility.test.ts tests/atlas-studyflow-strict-schema.test.ts tests/atlas-request-identity.test.ts tests/atlas-operation-identity.test.ts
 

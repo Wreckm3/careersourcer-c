@@ -40,7 +40,7 @@ test("card renderer is local; suggestions only prepare a reviewed draft", () => 
   assert.match(source,/disabled=\{!canPreparePrompt\}/);
   assert.match(source,/onPreparePrompt\(option.prompt\)/);
   const conversation = read("src/components/atlas/AtlasConversation.tsx");
-  assert.match(conversation,/canPreparePrompt=\{!streaming && !draft.trim\(\) && !files.length && !fileBusy\}/);
+  assert.match(conversation,/canPreparePrompt=\{!streaming && !draft.trim\(\) && !files.length && !fileBusy && !visual\}/);
   assert.match(conversation,/splitAtlasExperience\(message.content, streaming && index === messages.length - 1\)/);
   assert.match(read("src/index.css"),/prefers-reduced-motion: reduce/);
 });
