@@ -281,6 +281,14 @@ type LocalFunctions = {
     Args: { _branch_id: string; _track_version: number };
     Returns: { module_id: string; demonstrated: boolean; prerequisites_met: boolean; mastered: boolean }[];
   };
+  founder_analytics_allowed: {
+    Args: Record<PropertyKey, never>;
+    Returns: boolean;
+  };
+  founder_analytics_snapshot: {
+    Args: { _offset?: number };
+    Returns: Json;
+  };
   atlas_founder_control_snapshot: {
     Args: Record<PropertyKey, never>;
     Returns: Json;

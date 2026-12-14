@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { Button } from "@/components/ui/button";
 import { AtlasBetaAccessManager } from "@/components/atlas/AtlasBetaAccessManager";
+import { FounderLearnerAnalytics } from "@/components/atlas/FounderLearnerAnalytics";
 import { formatMicroKes, parseFounderSnapshot, type FounderSnapshot } from "@/lib/atlas/founderControls";
 
 export default function AtlasFounderControl() {
@@ -59,7 +60,7 @@ function FounderConsole() {
   };
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl space-y-5 px-4 py-8 text-foreground sm:px-6">
+    <main className="mx-auto min-h-screen max-w-7xl space-y-5 px-4 py-8 text-foreground sm:px-6">
       <Link to="/atlas" className="text-sm text-muted-foreground underline">Back to Atlas</Link>
       <header className="space-y-2">
         <h1 className="text-2xl font-bold">Atlas Founder Control Centre</h1>
@@ -70,6 +71,7 @@ function FounderConsole() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!loading && snapshot && (
         <>
+          <FounderLearnerAnalytics />
           <AtlasBetaAccessManager />
           <section className="space-y-2 rounded-xl border border-border p-4">
             <h2 className="font-semibold">Generation reservation status</h2>
