@@ -27,6 +27,7 @@ const Demo = lazy(() => import("./pages/Demo"));
 const Pool = lazy(() => import("./pages/Pool"));
 const CollaborationWorkspace = lazy(() => import("./pages/CollaborationWorkspace"));
 const Pricing = lazy(() => import("./pages/Pricing"));
+const Journal = lazy(() => import("./pages/Journal"));
 const OAuthConsent = lazy(() => import("./pages/OAuthConsent"));
 const AuthCallback = lazy(() => import("./pages/AuthCallback"));
 const LegalReview = lazy(() => import("./pages/LegalReview"));
@@ -57,6 +58,7 @@ function ProductApp() {
                     <Route path="/auth/callback" element={<><PageMeta title="Completing Sign In" description="Completing your secure CareerSourcer sign-in." /><AuthCallback /></>} />
                     <Route path="/.lovable/oauth/consent" element={<><PageMeta title="Authorize App" description="Review and approve an app connection to CareerSourcer." /><OAuthConsent /></>} />
                     <Route path="/paths" element={<><PageMeta title="Learning Paths" description="Choose a practical CareerSourcer path in technology, business, or creative work." /><PathSelection /></>} />
+                    <Route path="/journal" element={<RequireAuth><PageMeta title="My Journal" /><Journal /></RequireAuth>} />
                     <Route path="/pricing" element={<><PageMeta title="Pricing" description="Compare CareerSourcer plans and choose the right tier for your goals." /><Pricing /></>} />
                     <Route path="/atlas" element={<RequireAuth><PageMeta title="Atlas Workspace" description="Your CareerSourcer learning roadmap, project focus, and mentor workspace." /><AtlasWorkspace /></RequireAuth>} />
                     <Route path="/atlas/founder" element={<RequireAuth><PageMeta title="Atlas Founder Control Centre" /><AtlasFounderControl /></RequireAuth>} />

@@ -137,6 +137,8 @@ export default function Profile() {
           <button className="rounded-lg border px-4 py-2"
             onClick={() => navigate("/atlas")}>Open Atlas</button>
           <button className="rounded-lg border px-4 py-2"
+            onClick={() => navigate("/journal")}>My Journal</button>
+          <button className="rounded-lg border px-4 py-2"
             onClick={() => navigate("/pricing")}>Plans and support</button>
           <button className="rounded-lg border px-4 py-2"
             onClick={() => navigate("/collaboration")}>My workspaces</button>

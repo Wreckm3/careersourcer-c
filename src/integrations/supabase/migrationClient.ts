@@ -22,6 +22,12 @@ type LocalEnums = {
 };
 
 type LocalTables = {
+  learner_journals: TableDefinition<{
+    user_id: string;
+    entries: Json;
+    weekly_goal: number;
+    revision: number;
+  }, "user_id">;
   atlas_curriculum_modules: TableDefinition<{
     branch_id: string;
     track_version: number;

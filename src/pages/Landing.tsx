@@ -225,6 +225,7 @@ export default function Landing() {
         className="flex flex-wrap justify-center gap-6 border-t border-border px-6 py-8 text-sm font-medium">
         <Link to="/paths">Learning paths</Link>
         <Link to="/atlas">Atlas</Link>
+        <Link to="/journal">My Journal</Link>
         <Link to="/pool">Collaboration</Link>
         <Link to="/pricing">Plans and support</Link>
       </nav>

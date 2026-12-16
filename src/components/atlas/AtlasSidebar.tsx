@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   BarChart3,
+  BookOpen,
   Compass,
   Heart,
   Sparkles,
@@ -167,6 +168,13 @@ export function AtlasSidebar({
           {!collapsed && <span>My learning plan</span>}
         </Button>
 
+        <div className="my-3 border-t border-atlas-border" />
+        <Button asChild variant="ghost" className={navClass(false)} title={collapsed ? "My Journal" : undefined}>
+          <Link to="/journal" aria-label="My Journal">
+            <BookOpen />
+            {!collapsed && <span>My Journal</span>}
+          </Link>
+        </Button>
         <div className="my-3 border-t border-atlas-border" />
         {!collapsed && <p className="px-2 text-[10px] uppercase tracking-wider text-atlas-muted">Collaboration</p>}
 
