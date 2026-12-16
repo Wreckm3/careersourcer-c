@@ -1,4 +1,4 @@
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Compass, BookOpen, BarChart3, Target, Zap, User, LogIn, Users } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
@@ -220,6 +220,14 @@ export default function Landing() {
           </motion.button>
         </motion.div>
       </section>
+
+      <nav aria-label="Explore CareerSourcer"
+        className="flex flex-wrap justify-center gap-6 border-t border-border px-6 py-8 text-sm font-medium">
+        <Link to="/paths">Learning paths</Link>
+        <Link to="/atlas">Atlas</Link>
+        <Link to="/pool">Collaboration</Link>
+        <Link to="/pricing">Plans and support</Link>
+      </nav>
 
       {/* FINAL CTA */}
       <section className="py-28 px-6 border-t border-border">

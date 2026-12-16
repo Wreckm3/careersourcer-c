@@ -12,6 +12,8 @@ import {
   Plus,
   Search,
   UserRound,
+  Users,
+  Layers,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
@@ -129,7 +131,7 @@ export function AtlasSidebar({
       </div>
 
       <nav className={`shrink-0 space-y-1 ${collapsed ? "px-2" : "px-3"}`} aria-label="Learning workspace">
-        <Button asChild variant="ghost" className={navClass(activePanel === "learning")} title={collapsed ? "Learning path" : undefined}>
+        <Button asChild variant="ghost" className={navClass(false)} title={collapsed ? "Learning path" : undefined}>
           <Link to="/paths" aria-label="Learning path">
             <Compass />
             {!collapsed && <span>Learning path</span>}
@@ -157,6 +159,34 @@ export function AtlasSidebar({
           <BarChart3 />
           {!collapsed && <span>My progress</span>}
         </Button>
+        <Button variant="ghost"
+          className={navClass(activePanel === "learning")}
+          onClick={() => onOpenPanel("learning")}
+          aria-label="My learning plan">
+          <Compass />
+          {!collapsed && <span>My learning plan</span>}
+        </Button>
+
+        <div className="my-3 border-t border-atlas-border" />
+        {!collapsed && <p className="px-2 text-[10px] uppercase tracking-wider text-atlas-muted">Collaboration</p>}
+
+        <Button asChild variant="ghost" className={navClass(false)}>
+          <Link to="/pool" aria-label="Find teammates">
+            <Users />
+            {!collapsed && <span>Find teammates</span>}
+          </Link>
+        </Button>
+
+        <Button asChild variant="ghost" className={navClass(false)}>
+          <Link to="/collaboration" aria-label="Team workspaces">
+            <Layers />
+            {!collapsed && <span>Team workspaces</span>}
+          </Link>
+        </Button>
+
+        <div className="my-3 border-t border-atlas-border" />
+        {!collapsed && <p className="px-2 text-[10px] uppercase tracking-wider text-atlas-muted">Account and support</p>}
+
         <Button
           asChild
           variant="ghost"

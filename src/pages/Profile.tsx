@@ -11,7 +11,7 @@ import { StreakCalendar } from "@/components/career/StreakCalendar";
 import { CountUp } from "@/components/career/CountUp";
 import { Achievements } from "@/components/career/Achievements";
 import { ProjectUploads } from "@/components/career/ProjectUploads";
-import { AtlasChat } from "@/components/career/AtlasChat";
+
 import { PrivacyRequests } from "@/components/career/PrivacyRequests";
 import { buildPortfolio } from "@/lib/achievements";
 import { useEffect, useMemo, useState } from "react";
@@ -132,6 +132,15 @@ export default function Profile() {
         </motion.button>
 
         <FounderDashboardButton />
+        <nav aria-label="Account shortcuts"
+          className="mb-6 flex flex-wrap gap-3 text-sm">
+          <button className="rounded-lg border px-4 py-2"
+            onClick={() => navigate("/atlas")}>Open Atlas</button>
+          <button className="rounded-lg border px-4 py-2"
+            onClick={() => navigate("/pricing")}>Plans and support</button>
+          <button className="rounded-lg border px-4 py-2"
+            onClick={() => navigate("/collaboration")}>My workspaces</button>
+        </nav>
         <motion.div className="flex items-start justify-between gap-4 mb-2" {...fadeUp(0.05)}>
           <div className="flex-1 min-w-0">
             {editing ? (
@@ -348,7 +357,7 @@ export default function Profile() {
         </div>
         {user && import.meta.env.VITE_PRIVACY_REQUESTS_ENABLED === "true" && <PrivacyRequests key={user.id} userId={user.id} />}
       </div>
-      <AtlasChat />
+
     </div>
   );
 }
