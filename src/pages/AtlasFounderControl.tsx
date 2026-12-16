@@ -4,7 +4,9 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { Button } from "@/components/ui/button";
 import { AtlasBetaAccessManager } from "@/components/atlas/AtlasBetaAccessManager";
-import { formatMicroKes, parseFounderSnapshot, type FounderSnapshot } from "@/lib/atlas/founderControls";
+import { AtlasFinancialDashboard } from "@/components/atlas/AtlasFinancialDashboard";
+import { FounderLearnerAnalytics } from "@/components/atlas/FounderLearnerAnalytics";
+import { parseFounderSnapshot, type FounderSnapshot } from "@/lib/atlas/founderControls";
 
 export default function AtlasFounderControl() {
   const { user, loading } = useAuth();
@@ -20,6 +22,7 @@ function FounderConsole() {
   const [pausing, setPausing] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [revision, setRevision] = useState(0);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -59,7 +62,7 @@ function FounderConsole() {
   };
 
   return (
-    <main className="mx-auto min-h-screen max-w-4xl space-y-5 px-4 py-8 text-foreground sm:px-6">
+    <main className="mx-auto min-h-screen max-w-7xl space-y-5 px-4 py-8 text-foreground sm:px-6">
       <Link to="/atlas" className="text-sm text-muted-foreground underline">Back to Atlas</Link>
       <header className="space-y-2">
         <h1 className="text-2xl font-bold">Atlas Founder Control Centre</h1>
@@ -70,39 +73,9 @@ function FounderConsole() {
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {!loading && snapshot && (
         <>
+          <FounderLearnerAnalytics />
           <AtlasBetaAccessManager />
-          <section className="space-y-2 rounded-xl border border-border p-4">
-            <h2 className="font-semibold">Generation reservation status</h2>
-            <p className="text-sm font-medium">{snapshot.emergency_shutdown ? "Paused by financial controls" : "Emergency pause is not set"}</p>
-            <p className="text-xs text-muted-foreground">This is not a provider availability or billing check. In-flight requests may still finish after a pause.</p>
-            {snapshot.last_pause_at && <p className="text-xs text-muted-foreground">Last recorded pause: {new Date(snapshot.last_pause_at).toLocaleString()}</p>}
-          </section>
-          <section className="grid gap-3 sm:grid-cols-2" aria-label="Atlas operational estimates">
-            {([
-              ["Today: accounted budget", snapshot.daily_accounted_micro_kes],
-              ["Global daily reservation limit", snapshot.global_daily_budget_micro_kes],
-              ["Individual daily reservation limit", snapshot.individual_daily_budget_micro_kes],
-              ["Month: accounted budget", snapshot.monthly_accounted_micro_kes],
-              ["Month: token-priced usage (not invoiced)", snapshot.monthly_priced_micro_kes],
-              ["Month: legacy estimates", snapshot.monthly_legacy_estimate_micro_kes],
-              ["Outstanding held or uncertain (all ages)", snapshot.outstanding_micro_kes],
-            ] as const).map(([label, amount]) => (
-              <div key={label} className="rounded-xl border border-border p-4">
-                <p className="text-xs text-muted-foreground">{label}</p>
-                <p className="mt-1 break-words text-xl font-semibold">{formatMicroKes(amount)}</p>
-              </div>
-            ))}
-          </section>
-          <section className="space-y-2 rounded-xl border border-border p-4 text-sm">
-            <h2 className="font-semibold">Requests and reconciliation</h2>
-            <p>Requests this month: {snapshot.monthly_requests}</p>
-            <p>Failed this month: {snapshot.monthly_failed_count}</p>
-            <p>Settled credits this month: {snapshot.monthly_settled_credits}</p>
-            <p>Unresolved reserved requests: {snapshot.reserved_count}</p>
-            <p>Uncertain requests: {snapshot.uncertain_count}</p>
-            <p>Reservation overruns this month: {snapshot.monthly_overrun_count}</p>
-            <p className="text-xs text-muted-foreground">Snapshot: {new Date(snapshot.captured_at).toLocaleString()} · Accounting boundary: {snapshot.timezone}. Token-priced amounts use reported usage and the rate snapshot saved before dispatch. Legacy estimates and held reservations are separate. No amount is invoice-reconciled or represents profit. Outstanding amounts may overlap with monthly amounts. Monthly reporting is not a monthly cap.</p>
-          </section>
+          <AtlasFinancialDashboard snapshot={snapshot} />
           {!snapshot.emergency_shutdown && (
             <section className="space-y-3 rounded-xl border border-destructive/50 p-4">
               <h2 className="font-semibold">Emergency pause</h2>

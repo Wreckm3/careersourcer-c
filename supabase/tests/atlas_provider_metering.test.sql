@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(16);
 INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
 VALUES ('de000000-0000-4000-8000-000000000091', '00000000-0000-0000-0000-000000000000', 'authenticated','authenticated','metering-fixture@example.test','',now(),'{}','{}',now(),now());
 UPDATE public.atlas_financial_controls SET emergency_shutdown=false, individual_daily_budget_micro_kes=1000000000, global_daily_budget_micro_kes=2500000000 WHERE id=1;
@@ -7,6 +7,10 @@ SELECT public.atlas_grant_allowance('de000000-0000-4000-8000-000000000091','buil
 SELECT is(public.atlas_reserve_metered_request('de000000-0000-4000-8000-000000000091','missing','fixture-model',2,100)->>'reason','pricing_unavailable','no rate means no reservation');
 INSERT INTO public.atlas_verified_metering_rates(model,input_rate,cached_rate,output_rate,input_token_ceiling,verified_until,source)
 VALUES ('fixture-model',1000000,250000,4000000,2000,now()+interval '1 day','synthetic test only');
+UPDATE public.atlas_financial_controls SET global_monthly_budget_micro_kes = 1 WHERE id=1;
+SELECT is(public.atlas_reserve_metered_request('de000000-0000-4000-8000-000000000091','monthly-provider-denied','fixture-model',2,100)->>'budget_window','monthly','provider wrapper is stopped by the global monthly cap before dispatch');
+SELECT ok(NOT EXISTS (SELECT 1 FROM public.atlas_usage_requests WHERE request_id='monthly-provider-denied') AND NOT EXISTS (SELECT 1 FROM public.atlas_metering_snapshots WHERE model='fixture-model'),'monthly denial creates neither a reservation nor a metering snapshot');
+UPDATE public.atlas_financial_controls SET global_monthly_budget_micro_kes = 2500000000 WHERE id=1;
 SELECT set_config('test.metered_id',public.atlas_reserve_metered_request('de000000-0000-4000-8000-000000000091','priced','fixture-model',2,100)->>'request_uuid',true);
 SELECT is((SELECT reserved_budget_micro_kes FROM public.atlas_usage_requests WHERE id=current_setting('test.metered_id')::uuid),2400::bigint,'reserves full input ceiling plus output');
 UPDATE public.atlas_verified_metering_rates SET input_rate=2000000 WHERE model='fixture-model';

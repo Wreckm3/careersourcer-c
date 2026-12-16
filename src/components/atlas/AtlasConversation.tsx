@@ -4,6 +4,9 @@ import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_M
 import { atlasFileKind, readAtlasReferenceFile } from "@/lib/atlas/mediaExtract";
 import { findYouTubeVideoIds, mismatchedYouTubeTranscript, youtubeTranscriptName } from "../../../supabase/functions/_shared/atlas/youtube";
 import { AtlasYouTubeReference } from "./AtlasYouTubeReference";
+import { ATLAS_VISUAL_ACCEPT, readAtlasVisual } from "@/lib/atlas/visualExtract";
+import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
+import { ScanEye } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { Link } from "react-router-dom";
@@ -31,7 +34,8 @@ export interface AtlasConversationProps {
   focusMode?: boolean;
   composerFocusKey?: number;
   onDraftChange: (value: string) => void;
-  onSubmit: (files?: AtlasTextAttachment[]) => void;
+  onSubmit: (files?: AtlasTextAttachment[], vision?: AtlasVisualReference) => void;
+  visionEnabled?: boolean;
   attachmentsEnabled?: boolean;
   onModeChange?: (mode: AtlasResponseMode) => void;
   onPreparePrompt: (prompt: string) => void;
@@ -211,6 +215,7 @@ export function AtlasConversation({
   onDraftChange,
   onSubmit,
   attachmentsEnabled = false,
+  visionEnabled = false,
   onPreparePrompt,
   onRetry,
   learningContent,
@@ -218,6 +223,9 @@ export function AtlasConversation({
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const visualInput = useRef<HTMLInputElement>(null);
+  const [visual, setVisual] = useState<AtlasVisualReference | undefined>();
+  const [visualError, setVisualError] = useState<string | null>(null);
   const reading = useRef(false);
   const mounted = useRef(false);
   const [files, setFiles] = useState<AtlasTextAttachment[]>([]);
@@ -250,6 +258,15 @@ export function AtlasConversation({
       if (!validateAtlasAttachments(next)) throw new Error("Choose distinct files with at most 6,000 characters total.");
       if (mounted.current) setFiles(next);
     } catch (e) { if (mounted.current) setFileError(e instanceof Error ? e.message : "Could not read file."); }
+    finally { reading.current = false; if (mounted.current) setFileBusy(false); }
+  };
+  const selectVisual = async (file: File | undefined) => {
+    if (!file || !visionEnabled || streaming || reading.current || accessLocked) return;
+    reading.current = true; setFileBusy(true); setVisualError(null);
+    try {
+      const prepared = await readAtlasVisual(file);
+      if (mounted.current) setVisual(prepared);
+    } catch (caught) { if (mounted.current) setVisualError(caught instanceof Error ? caught.message : "Could not prepare visual reference."); }
     finally { reading.current = false; if (mounted.current) setFileBusy(false); }
   };
   const lastComposerFocusKey = useRef(composerFocusKey);
@@ -307,8 +324,10 @@ export function AtlasConversation({
   };
 
   const submit = () => {
-    if ((!draft.trim() && !(attachmentsEnabled && files.length)) || streaming || reading.current || youtubeMismatch) return;
-    onSubmit(attachmentsEnabled && files.length ? files : undefined);
+    if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch) return;
+    onSubmit(attachmentsEnabled && files.length ? files : undefined, visionEnabled ? visual : undefined);
+    setVisual(undefined);
+    setVisualError(null);
     setFiles([]);
     setFileError(null);
   };
@@ -399,7 +418,7 @@ export function AtlasConversation({
                         </div>
                         {isPending ? <TypingIndicator /> : <>
                           <MarkdownMessage content={experience?.text ?? message.content} />
-                          {experienceEnabled && experience?.card && <AtlasExperienceCard key={message.content} card={experience.card} canPreparePrompt={!streaming && !draft.trim() && !files.length && !fileBusy} onPreparePrompt={preparePrompt} />}
+                          {experienceEnabled && experience?.card && <AtlasExperienceCard key={message.content} card={experience.card} canPreparePrompt={!streaming && !draft.trim() && !files.length && !fileBusy && !visual} onPreparePrompt={preparePrompt} />}
                           {!experienceEnabled && experience?.card && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-atlas-muted">{atlasExperiencePlainText(message.content).slice(experience.text.length).trim()}</p>}
                           {experienceEnabled && experience?.state === "pending" && <p className="mt-2 text-xs text-atlas-muted" role="status">Preparing an interactive activity…</p>}
                           {experienceEnabled && experience?.state === "invalid" && <p className="mt-2 text-xs text-atlas-muted">Interactive activity unavailable. The explanation above is still available.</p>}
@@ -453,6 +472,15 @@ export function AtlasConversation({
             {!!files.length && <details className="rounded border border-atlas-border p-2 text-xs text-atlas-muted"><summary className="cursor-pointer">Review extracted text before sending</summary>{files.map(file => <div key={file.name} className="mt-2"><p>{file.name}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-atlas-foreground">{file.text}</pre></div>)}</details>}
             {!!files.length && <p className="text-xs text-atlas-muted">{files.reduce((sum, file) => sum + file.text.length, 0).toLocaleString()} / 6,000 characters. Only extracted text is sent to the AI when you send. Image OCR reads English text, not visual design; PDF, Word and Excel extraction omits images/layout. Use captions for video/audio; original media is not sent. Do not attach passwords or private keys. Replies may be saved in your usual history. Saved learning plans are not changed by file review.</p>}
           </div>}
+          {visionEnabled && <div className="mb-2 space-y-2 text-xs text-atlas-muted">
+            {visualError && <p role="alert">{visualError}</p>}
+            {visual && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-3">
+              <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? "Video frame preview · 4 sampled stills" : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualError(null); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
+              <img src={visual.dataUrl} alt={visual.kind === "video" ? "Four sampled video frames with approximate times" : "Selected visual reference"} className="mt-2 max-h-48 max-w-full rounded object-contain" />
+              <p className="mt-2 leading-5">Review before sending. Only this compressed preview is sent to Atlas and its AI provider. Video audio and intervening motion are unavailable. Normal metered credits apply. Only share media you have permission to share.</p>
+            </div>}
+            {fileBusy && !attachmentsEnabled && <p role="status">Preparing reference locally…</p>}
+          </div>}
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -463,6 +491,10 @@ export function AtlasConversation({
             {attachmentsEnabled && <>
               <input ref={fileInput} type="file" multiple accept={ATLAS_ATTACHMENT_ACCEPT} className="hidden" onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void selectFiles(picked); }} />
               <button type="button" disabled={streaming || fileBusy || files.length >= ATLAS_ATTACHMENT_MAX_FILES} onClick={() => fileInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach reference files" title="Attach text, code, PDF, DOCX, XLSX, captions or image text (OCR)"><Paperclip className="h-5 w-5" aria-hidden="true" /></button>
+            </>}
+            {visionEnabled && <>
+              <input ref={visualInput} type="file" accept={ATLAS_VISUAL_ACCEPT} className="hidden" onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectVisual(picked); }} />
+              <button type="button" disabled={streaming || fileBusy} onClick={() => visualInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach visual reference (founder pilot)" title="Analyze image or short video clip (founder pilot)"><ScanEye className="h-5 w-5" aria-hidden="true" /></button>
             </>}
             <textarea
               ref={textareaRef}
@@ -484,7 +516,7 @@ export function AtlasConversation({
             />
             <button
               type="submit"
-              disabled={streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length))}
+              disabled={streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual))}
               className="atlas-send-button grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-atlas-accent text-atlas-button-foreground disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent focus-visible:ring-offset-2 focus-visible:ring-offset-atlas-surface"
               aria-label={streaming ? "Atlas is responding" : "Send message"}
             >

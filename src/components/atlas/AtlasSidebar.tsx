@@ -39,6 +39,7 @@ interface AtlasSidebarProps {
     reserve: number;
     renewalAt: string | null;
     essentialMode: boolean;
+    monthlyFreeAllowance: boolean;
   };
 }
 
@@ -186,7 +187,7 @@ export function AtlasSidebar({
         {!collapsed && creditStatus && (
           <div className="mb-2 rounded-md border border-atlas-border bg-atlas-background px-3 py-2" aria-label="Atlas credit wallet">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-atlas-muted">Available credits</span>
+              <span className="text-atlas-muted">{creditStatus.monthlyFreeAllowance ? "Free monthly credits" : "Available credits"}</span>
               <span className="font-semibold text-atlas-foreground">{creditStatus.available}</span>
             </div>
             {creditStatus.essentialMode && (
@@ -197,9 +198,10 @@ export function AtlasSidebar({
             )}
             {creditStatus.renewalAt && (
               <p className="mt-1 text-[11px] text-atlas-muted">
-                Renews {new Date(creditStatus.renewalAt).toLocaleDateString()}
+                {creditStatus.monthlyFreeAllowance ? "UTC allowance renews " : "Renews "}{new Date(creditStatus.renewalAt).toLocaleDateString()}
               </p>
             )}
+            {creditStatus.monthlyFreeAllowance && <p className="mt-1 text-[11px] text-atlas-muted">Use remains subject to Atlas eligibility and pilot safeguards.</p>}
           </div>
         )}
         <Button asChild variant="ghost" className={`h-auto w-full ${collapsed ? "justify-center px-0" : "justify-start px-2"} py-2 text-atlas-foreground hover:bg-atlas-surface`} title={collapsed ? "Account" : undefined}>

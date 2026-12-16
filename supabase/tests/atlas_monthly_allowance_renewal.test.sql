@@ -1,12 +1,14 @@
 BEGIN;
-SELECT plan(16);
+SELECT plan(18);
 INSERT INTO auth.users (id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
 VALUES ('de000000-0000-4000-8000-000000000097','00000000-0000-0000-0000-000000000000','authenticated','authenticated','renewal-fixture@example.test','',now(),'{}','{}',now(),now());
 SELECT set_config('request.jwt.claim.sub','de000000-0000-4000-8000-000000000097',true);
-UPDATE public.atlas_financial_controls SET emergency_shutdown=false,individual_daily_budget_micro_kes=1000000000,global_daily_budget_micro_kes=2500000000 WHERE id=1;
-SELECT is(public.ensure_atlas_allowance()->>'available','20','initial lifetime trial');
-SELECT is(public.atlas_reserve_request('de000000-0000-4000-8000-000000000097','trial-spent','fixture',5,1)->>'reserved','true','trial credits consumed');
-SELECT is(public.ensure_atlas_allowance()->>'available','15','repeated trial call does not replenish');
+UPDATE public.atlas_financial_controls SET emergency_shutdown=false,individual_daily_budget_micro_kes=1000000000,global_daily_budget_micro_kes=2500000000,global_monthly_budget_micro_kes=2500000000 WHERE id=1;
+SELECT is(public.ensure_atlas_allowance()->>'available','100','initial free monthly allowance');
+SELECT is(public.ensure_atlas_allowance()->>'period_key','atlas:de000000-0000-4000-8000-000000000097:free:'||to_char(now() AT TIME ZONE 'UTC','YYYY-MM'),'free allowance uses a UTC month key');
+SELECT is((public.ensure_atlas_allowance()->>'renewal_at')::timestamptz,(date_trunc('month',now() AT TIME ZONE 'UTC')+interval '1 month') AT TIME ZONE 'UTC','free allowance renews at the next UTC month');
+SELECT is(public.atlas_reserve_request('de000000-0000-4000-8000-000000000097','free-spent','fixture',5,1)->>'reserved','true','free credits consumed');
+SELECT is(public.ensure_atlas_allowance()->>'available','95','repeated free call does not replenish within the month');
 -- Create a valid quarterly entitlement, currently in its second monthly slice.
 -- Fixed UTC day 1 avoids date-clipping ambiguity regardless of the runner date.
 INSERT INTO public.subscriptions(user_id,tier,status,provider,current_period_start,current_period_end,billing_interval,billing_interval_count)
@@ -26,13 +28,13 @@ SELECT is((public.ensure_atlas_allowance()->>'renewal_at')::timestamptz,(date_tr
 SELECT is(public.atlas_reserve_request('de000000-0000-4000-8000-000000000097','paid-spent','fixture',20,1)->>'reserved','true','paid request consumes 9 carryover and 11 flexible credits');
 SELECT is(public.ensure_atlas_allowance()->>'available','289','repeat call does not replenish paid balance');
 UPDATE public.subscriptions SET status='canceled' WHERE user_id='de000000-0000-4000-8000-000000000097';
-SELECT is(public.ensure_atlas_allowance()->>'available','15','canceled plan restores only remaining lifetime trial');
+SELECT is(public.ensure_atlas_allowance()->>'available','95','canceled plan restores the remaining current free-month allowance');
 UPDATE public.subscriptions SET status='active' WHERE user_id='de000000-0000-4000-8000-000000000097';
 SELECT is(public.ensure_atlas_allowance()->>'available','289','return to same paid period does not duplicate spent credits');
 UPDATE public.subscriptions SET current_period_end=now()-interval '1 second' WHERE user_id='de000000-0000-4000-8000-000000000097';
-SELECT is(public.ensure_atlas_allowance()->>'available','15','expired paid period returns to existing trial');
+SELECT is(public.ensure_atlas_allowance()->>'available','95','expired paid period returns to the existing free-month allowance');
 UPDATE public.subscriptions SET current_period_start=now()+interval '1 day',current_period_end=now()+interval '1 month' WHERE user_id='de000000-0000-4000-8000-000000000097';
-SELECT is(public.ensure_atlas_allowance()->>'available','15','future paid entitlement cannot activate early');
+SELECT is(public.ensure_atlas_allowance()->>'available','95','future paid entitlement cannot activate early');
 SELECT ok(NOT has_function_privilege('anon','public.ensure_atlas_allowance()','EXECUTE') AND has_function_privilege('authenticated','public.ensure_atlas_allowance()','EXECUTE'),'only authenticated callers can provision their own wallet');
 SELECT * FROM finish();
 ROLLBACK;

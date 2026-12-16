@@ -180,6 +180,54 @@ test("concurrent beta allowance provisioning creates one bounded grant", { timeo
   }
 });
 
+test("global monthly cap serializes reservations across accounts before wallet mutation", { timeout: 120000 }, async () => {
+  const admin = new Session();
+  const first = new Session();
+  const second = new Session();
+  const firstUserId = randomUUID();
+  const secondUserId = randomUUID();
+  let controlsBefore: string | null = null;
+
+  try {
+    controlsBefore = await admin.query("SELECT row_to_json(controls)::text FROM public.atlas_financial_controls controls WHERE id=1;");
+    assert.ok(controlsBefore, "financial controls must exist");
+    await admin.query(`INSERT INTO auth.users(id,instance_id,aud,role,email,encrypted_password,email_confirmed_at,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
+      VALUES
+        (${quote(firstUserId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${firstUserId}@example.test`)},'',now(),'{}','{}',now(),now()),
+        (${quote(secondUserId)},'00000000-0000-0000-0000-000000000000','authenticated','authenticated',${quote(`${secondUserId}@example.test`)},'',now(),'{}','{}',now(),now());
+      SELECT public.atlas_grant_allowance(${quote(firstUserId)},'builder','monthly-cap-first',now()+interval '30 days','subscription');
+      SELECT public.atlas_grant_allowance(${quote(secondUserId)},'builder','monthly-cap-second',now()+interval '30 days','subscription');
+      UPDATE public.atlas_financial_controls
+      SET emergency_shutdown=false, individual_daily_budget_micro_kes=1000000000,
+          global_daily_budget_micro_kes=2500000000, global_monthly_budget_micro_kes=10
+      WHERE id=1;`);
+
+    await first.query("BEGIN;");
+    const firstReservation = JSON.parse(await first.query(`SELECT public.atlas_reserve_request(${quote(firstUserId)},'monthly-cap-first','fixture',1,6);`)) as { reserved?: boolean };
+    assert.equal(firstReservation.reserved, true, "first account reserves within the monthly ceiling");
+
+    const secondPid = await second.query("BEGIN; SELECT pg_backend_pid();");
+    const competingReservation = started(second.query(`SELECT public.atlas_reserve_request(${quote(secondUserId)},'monthly-cap-second','fixture',1,6);`));
+    await waitBlocked(admin, secondPid);
+    await first.query("COMMIT;");
+    const outcome = JSON.parse(await competingReservation) as { reserved?: boolean; reason?: string; budget_window?: string };
+    assert.deepEqual(outcome, { reserved: false, reason: "spending_limit", budget_window: "monthly" }, "second account sees the committed monthly reservation after the shared control lock releases");
+    await second.query("COMMIT;");
+
+    assert.equal(await admin.query(`SELECT flexible_balance FROM public.atlas_credit_wallets WHERE user_id=${quote(firstUserId)};`), "239");
+    assert.equal(await admin.query(`SELECT flexible_balance FROM public.atlas_credit_wallets WHERE user_id=${quote(secondUserId)};`), "240");
+    assert.equal(await admin.query(`SELECT count(*) FROM public.atlas_usage_requests WHERE user_id=${quote(secondUserId)} AND request_id='monthly-cap-second';`), "0");
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+    if (controlsBefore) await admin.query(`UPDATE public.atlas_financial_controls AS controls SET
+      (emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes,global_monthly_budget_micro_kes) =
+      (SELECT emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes,global_monthly_budget_micro_kes
+       FROM pg_catalog.jsonb_populate_record(NULL::public.atlas_financial_controls,${quote(controlsBefore)}::jsonb)) WHERE controls.id=1;`);
+    await admin.query(`DELETE FROM auth.users WHERE id IN (${quote(firstUserId)},${quote(secondUserId)});`);
+    await admin.close();
+  }
+});
+
 test("concurrent Groq reservations serialize the shared quota and reject duplicate IDs", { timeout: 120000 }, async () => {
   const admin = new Session();
   const first = new Session();
@@ -280,7 +328,8 @@ test("five eligible learners share the global quota and one dispatch latch", { t
         retention_reviewed_at=now(),retention_evidence_ref='synthetic-retention',
         verified_adult_policy_reviewed_at=now(),verified_adult_policy_evidence_ref='synthetic-adult' WHERE id=1;
       UPDATE public.atlas_financial_controls SET emergency_shutdown=false,
-        individual_daily_budget_micro_kes=1000000000,global_daily_budget_micro_kes=2500000000 WHERE id=1;`);
+        individual_daily_budget_micro_kes=1000000000,global_daily_budget_micro_kes=2500000000,
+        global_monthly_budget_micro_kes=2500000000 WHERE id=1;`);
 
     const reserve = ({ userId, requestId }: typeof users[number]) =>
       `SELECT public.atlas_reserve_groq_request(${quote(userId)},${quote(requestId)},1,700,1300,'free');`;
@@ -321,8 +370,8 @@ test("five eligible learners share the global quota and one dispatch latch", { t
        verified_adult_policy_reviewed_at,verified_adult_policy_evidence_ref
        FROM pg_catalog.jsonb_populate_record(NULL::public.atlas_groq_limit_config,${quote(configBefore)}::jsonb)) WHERE cfg.id=1;`);
     if (controlsBefore) await admin.query(`UPDATE public.atlas_financial_controls AS controls SET
-      (emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes) =
-      (SELECT emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes
+      (emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes,global_monthly_budget_micro_kes) =
+      (SELECT emergency_shutdown,individual_daily_budget_micro_kes,global_daily_budget_micro_kes,global_monthly_budget_micro_kes
        FROM pg_catalog.jsonb_populate_record(NULL::public.atlas_financial_controls,${quote(controlsBefore)}::jsonb)) WHERE controls.id=1;`);
     await admin.close();
   }

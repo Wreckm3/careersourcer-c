@@ -6,7 +6,8 @@ VALUES ('de000000-0000-4000-8000-000000000001', '00000000-0000-0000-0000-0000000
   'authenticated', 'authenticated', 'credit-fixture@example.test', '', now(), '{}', '{}', now(), now());
 UPDATE public.atlas_financial_controls
 SET individual_daily_budget_micro_kes = 1000000000,
-    global_daily_budget_micro_kes = 2500000000
+    global_daily_budget_micro_kes = 2500000000,
+    global_monthly_budget_micro_kes = 2500000000
 WHERE id = 1;
 
 SELECT is(public.atlas_grant_allowance(

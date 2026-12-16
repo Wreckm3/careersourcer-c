@@ -8,14 +8,16 @@ import { useProgress } from "@/hooks/useProgress";
 import { useSubscription } from "@/hooks/useSubscription";
 import { useAtlasEffectiveTier } from "@/hooks/useAtlasEffectiveTier";
 import { useAtlasCredits } from "@/hooks/useAtlasCredits";
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
 import { usePhases } from "@/lib/phases";
-import { meetsTier, PLANS } from "@/lib/tiers";
+import { PLANS } from "@/lib/tiers";
 import { categories, getBranch, getLesson } from "@/data/curriculum";
 import { isEnabled } from "@/config/features";
 import { createAtlasConversationController } from "@/lib/atlas/conversationController";
 import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
 import type { AtlasTextAttachment } from "../../supabase/functions/_shared/atlas/attachments";
+import type { AtlasVisualReference } from "../../supabase/functions/_shared/atlas/vision";
 import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
@@ -73,12 +75,18 @@ function toWorkspaceProject(project: AtlasProject | null): AtlasWorkspaceProject
 
 export default function AtlasWorkspace() {
   const location = useLocation();
-  const { user, loading: authLoading } = useAuth();
+  const { user, session, loading: authLoading } = useAuth();
+  const sessionToken = session?.access_token ?? null;
   const { progress } = useProgress();
-  const { tier: subscriptionTier, loading: subscriptionLoading } = useSubscription();
+  const { loading: subscriptionLoading } = useSubscription();
   const { tier: atlasTier, loading: atlasTierLoading, isFounder, isBetaTester, betaExpiresAt } = useAtlasEffectiveTier();
   const atlasCredits = useAtlasCredits();
   const refreshAtlasCredits = atlasCredits.refresh;
+  const [generationAccess, setGenerationAccess] = useState<{ userId: string | null; loading: boolean; allowed: boolean }>({
+    userId: null,
+    loading: true,
+    allowed: false,
+  });
   const phases = usePhases(progress.selectedPath);
   const reducedMotion = useReducedMotion();
   const [messages, setMessages] = useState<AtlasConversationMessage[]>([]);
@@ -100,12 +108,14 @@ export default function AtlasWorkspace() {
     messages: AtlasConversationMessage[];
     userId: string;
     textAttachments?: AtlasTextAttachment[];
+    visualReference?: AtlasVisualReference;
   } | null>(null);
   const [composerFocusKey, setComposerFocusKey] = useState(0);
   const { style: mentorStyle, setStyle: setMentorStyle, persisted: mentorStylePersisted } = useAtlasMentorStyle(user?.id);
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const attachmentsEnabled = import.meta.env.VITE_ATLAS_ATTACHMENTS_ENABLED === "true";
+  const visionEnabled = !atlasTierLoading && isFounder && import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
@@ -137,6 +147,28 @@ export default function AtlasWorkspace() {
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
   const pendingStudyFlow = useRef(createPendingAtlasRequests());
+
+  // The browser only reflects a server-authorized access decision. Missing,
+  // stale, or failed checks stay closed; the Edge Function repeats the check.
+  useEffect(() => {
+    const userId = user?.id ?? null;
+    if (!userId || authLoading || !sessionToken) {
+      setGenerationAccess({ userId, loading: Boolean(userId), allowed: false });
+      return;
+    }
+
+    let active = true;
+    setGenerationAccess({ userId, loading: true, allowed: false });
+    void (async () => {
+      try {
+        const { data, error } = await supabase.rpc("atlas_can_generate");
+        if (active) setGenerationAccess({ userId, loading: false, allowed: error === null && data === true });
+      } catch {
+        if (active) setGenerationAccess({ userId, loading: false, allowed: false });
+      }
+    })();
+    return () => { active = false; };
+  }, [authLoading, sessionToken, user?.id]);
 
   useLayoutEffect(() => {
     recoveryGuard.activate(user?.id ?? null);
@@ -341,7 +373,8 @@ export default function AtlasWorkspace() {
     () => [...storedMessages, ...archivedMessages],
     [archivedMessages, storedMessages],
   );
-  const accessLocked = !atlasTierLoading && !meetsTier(atlasTier, "builder");
+  const generationAccessLoading = authLoading || !user || generationAccess.userId !== user.id || generationAccess.loading;
+  const accessLocked = generationAccessLoading || !generationAccess.allowed;
   const orbState: AtlasOrbState = error
     ? "error"
     : streaming
@@ -416,15 +449,17 @@ export default function AtlasWorkspace() {
     setMobileDrawer(null);
   }, [messages, streaming]);
 
-  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[]) => {
+  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[], selectedVision?: AtlasVisualReference) => {
     const files = retryAttempt?.textAttachments ?? selectedFiles;
+    const vision = retryAttempt?.visualReference ?? selectedVision;
+    if (vision && !visionEnabled) return;
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
-    const trimmed = rawInput.trim() || (files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
+    const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
     if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
-    const requestedRoadmap = !retryAttempt && !files?.length ? roadmapRequest(trimmed) : null;
+    const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
       openContextPanel("learning");
       if (!studyFlowReady || studyFlowError) {
@@ -447,7 +482,7 @@ export default function AtlasWorkspace() {
     const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     const accountId = controllerContext.userId;
-    const attachmentTurn = Boolean(files?.length);
+    const attachmentTurn = Boolean(files?.length || vision);
     if (attachmentTurn && attachmentAccount.current !== accountId) return;
     if (attachmentTurn) attachmentOperation.current = requestId;
     const current = () => !attachmentTurn || (attachmentAccount.current === accountId && attachmentOperation.current === requestId);
@@ -464,7 +499,7 @@ export default function AtlasWorkspace() {
       setStoredProject(plan.memory.currentProject);
       setMessages([...plan.messages, { role: "assistant", content: "" }]);
 
-      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}), ...(attachmentTurn ? { textAttachments: files } : {}) }, (answer) => {
+      const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}), ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) }, (answer) => {
         if (current()) setMessages([...plan.messages, { role: "assistant", content: answer }]);
       }, attachmentTurn ? accountId : undefined);
 
@@ -476,7 +511,7 @@ export default function AtlasWorkspace() {
       if (!current()) return;
       const failure = caught as Error & { upgrade?: boolean };
       setMessages(pendingMessages ?? priorMessages);
-      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}) });
+      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
       setError({
         message: failure.message || "Network problem reaching Atlas. Try again.",
         upgrade: failure.upgrade,
@@ -488,7 +523,7 @@ export default function AtlasWorkspace() {
         setStreaming(false);
       }
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -529,6 +564,7 @@ export default function AtlasWorkspace() {
         reserve: atlasCredits.reserve,
         renewalAt: atlasCredits.renewalAt,
         essentialMode: atlasCredits.essentialMode,
+        monthlyFreeAllowance: atlasCredits.monthlyFreeAllowance,
       }}
     />
   );
@@ -711,17 +747,17 @@ export default function AtlasWorkspace() {
 
           <div className="flex min-h-0 flex-1">
             <section className="flex min-h-0 min-w-0 flex-1">
-              {atlasTierLoading || authLoading || subscriptionLoading ? (
+              {atlasTierLoading || authLoading || subscriptionLoading || generationAccessLoading ? (
                 <div className="grid h-full w-full place-items-center" aria-live="polite">
                   <div className="h-16 w-16 animate-pulse rounded-full border border-atlas-border bg-atlas-surface" aria-label="Loading Atlas workspace" />
                 </div>
               ) : accessLocked ? (
                 <div className="grid h-full w-full place-items-center px-5">
                   <div className="w-full max-w-md border border-atlas-border bg-atlas-surface p-6 text-center">
-                    <p className="text-sm font-medium text-atlas-foreground">Atlas Workspace is a Basic feature</p>
-                    <p className="mt-2 text-sm leading-6 text-atlas-muted">Your current subscription is {PLANS[subscriptionTier].name}. Upgrade to continue with persistent mentorship and project memory.</p>
-                    <Button asChild className="mt-5 bg-atlas-accent text-atlas-button-foreground hover:bg-atlas-accent/90">
-                      <Link to="/pricing">View plans</Link>
+                    <p className="text-sm font-medium text-atlas-foreground">Atlas access is not available for this account yet</p>
+                    <p className="mt-2 text-sm leading-6 text-atlas-muted">Explorer includes a recurring free allowance when the verified Atlas release gate is opened. The server continues to protect access with pilot, entitlement, age, and financial safeguards.</p>
+                    <Button asChild variant="outline" className="mt-5 border-atlas-border text-atlas-foreground hover:bg-atlas-background">
+                      <Link to="/pricing">View access overview</Link>
                     </Button>
                   </div>
                 </div>
@@ -729,10 +765,11 @@ export default function AtlasWorkspace() {
                 <AtlasConversation
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
+                  visionEnabled={visionEnabled}
                   messages={messages}
                   draft={draft}
                   onDraftChange={setDraft}
-                  onSubmit={files => void send(draft, undefined, files)}
+                  onSubmit={(files, vision) => void send(draft, undefined, files, vision)}
                   streaming={streaming || studyFlowBusy}
                   error={error?.message ?? null}
                   errorCanUpgrade={Boolean(error?.upgrade)}
