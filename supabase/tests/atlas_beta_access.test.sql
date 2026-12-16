@@ -1,5 +1,7 @@
 BEGIN;
 SELECT plan(54);
+-- Test entitlement rules independently of the pilot gate.
+UPDATE public.atlas_beta_pilot_settings SET closed_pilot=false WHERE setting_id='atlas';
 SELECT set_config('test.beta_operator_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_free_id',gen_random_uuid()::text,true);
 SELECT set_config('test.beta_paid_id',gen_random_uuid()::text,true);

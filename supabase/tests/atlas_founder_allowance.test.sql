@@ -123,10 +123,10 @@ SELECT is(public.has_founder_atlas_entitlement(),false,'Founder verification ret
 SELECT is(
   public.ensure_atlas_allowance()->>'available',
   (SELECT monthly_credits::text FROM public.atlas_allowance_config WHERE tier='free' AND active),
-  'revoked Founder returns to the ordinary lifetime free allowance'
+  'revoked Founder returns to the ordinary monthly free allowance'
 );
 SELECT is(
-  (SELECT tier::text FROM public.atlas_allowance_grants WHERE user_id=current_setting('test.founder_allowance_free_id')::uuid AND period_key LIKE '%:trial'),
+  (SELECT tier::text FROM public.atlas_allowance_grants WHERE user_id=current_setting('test.founder_allowance_free_id')::uuid AND period_key LIKE '%:free:' || to_char(now() AT TIME ZONE 'UTC','YYYY-MM')),
   'free',
   'revocation provisions no future Founder-tier grant'
 );
