@@ -36,9 +36,9 @@ VALUES (current_setting('test.beta_pilot_admin_id')::uuid,'admin');
 
 SELECT set_config('request.jwt.claim.sub',current_setting('test.beta_pilot_operator_id'),true);
 SET LOCAL ROLE authenticated;
-SELECT is(public.atlas_beta_pilot_status(),false,'closed-pilot mode defaults off');
-SELECT is(public.atlas_can_generate(),true,'free accounts retain the open-pilot default behavior');
-SELECT is(public.atlas_beta_pilot_set_closed(true),true,'Founder operator can enable closed-pilot mode');
+SELECT is(public.atlas_beta_pilot_status(),true,'Freemium migration defaults public Atlas access to closed');
+SELECT is(public.atlas_can_generate(),true,'Founder operator keeps existing access while the public pilot is closed');
+SELECT ok(EXISTS (SELECT 1 FROM public.atlas_beta_pilot_events WHERE actor_user_id IS NULL AND closed_pilot), 'migration safety closure is recorded without a browser actor');
 SELECT is(public.atlas_beta_pilot_status(),true,'Founder operator can verify closed-pilot status');
 SELECT is((SELECT count(*)::integer FROM public.atlas_beta_access_search('pilot-free@example.test')),1,
   'operator search returns an exact registered email match');

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { paymentCollectionEnabled } from "../_shared/payments/collection.ts";
 
 const PRICES = {
   builder: "STRIPE_PRICE_BUILDER",
@@ -7,9 +8,12 @@ const PRICES = {
   elite: "STRIPE_PRICE_ELITE",
 } as const;
 
-Deno.serve(async (req) => {
+export async function handleCreateCheckoutSession(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  if (!paymentCollectionEnabled) {
+    return Response.json({ code: "PAYMENT_COLLECTION_DISABLED", error: "Payment collection is not available in this release." }, { status: 503, headers: corsHeaders });
+  }
 
   try {
     const authHeader = req.headers.get("Authorization") ?? "";
@@ -56,4 +60,6 @@ Deno.serve(async (req) => {
     console.error("Checkout setup failed", error);
     return Response.json({ error: "Checkout could not be started." }, { status: 500, headers: corsHeaders });
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleCreateCheckoutSession);

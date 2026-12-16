@@ -25,13 +25,15 @@ export const PLANS: Record<Tier, TierPlan> = {
   free: {
     id: "free",
     name: "Explorer",
-    tagline: "Try the free lessons without paying.",
+    tagline: "Learn with a recurring Atlas allowance when public access is released.",
     priceKes: 0,
     priceDisplay: "Free",
     atlasLevel: "guide",
     ctaLabel: "Start free",
     features: [
       "Lessons with practical projects",
+      "100 Atlas credits each UTC month when free access is open",
+      "Atlas access remains subject to pilot and age-eligibility safeguards",
       "Builder tips throughout lessons",
       "Free curated video library",
       "Progress and streak tracking",

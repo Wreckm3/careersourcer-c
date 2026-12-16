@@ -2,8 +2,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
 import { classifyStkInitiation } from "../_shared/mpesa/initiation.ts";
 import { isMpesaTier, MPESA_PRICES, normalizeMpesaPhone } from "../_shared/mpesa/payments.ts";
+import { paymentCollectionEnabled } from "../_shared/payments/collection.ts";
 
-const darajaBase = Deno.env.get("MPESA_ENV") === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
 type PaidTier = keyof typeof MPESA_PRICES;
 type PaymentStatus = "pending" | "success" | "failed" | "cancelled" | "timeout" | "unknown";
 type DatabaseJson = string | number | boolean | null | { [key: string]: DatabaseJson | undefined } | DatabaseJson[];
@@ -50,21 +50,28 @@ type MpesaDatabase = {
 type MpesaClient = ReturnType<typeof createClient<MpesaDatabase>>;
 const reply = (body: Record<string, unknown>, status = 200) => Response.json(body, { status, headers: corsHeaders });
 
+function darajaBase() {
+  return Deno.env.get("MPESA_ENV") === "production" ? "https://api.safaricom.co.ke" : "https://sandbox.safaricom.co.ke";
+}
+
 function timestamp() {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).reduce<Record<string, string>>((out, part) => { if (part.type !== "literal") out[part.type] = part.value; return out; }, {});
   return `${parts.year}${parts.month}${parts.day}${parts.hour}${parts.minute}${parts.second}`;
 }
 
 async function accessToken(key: string, secret: string) {
-  const result = await fetch(`${darajaBase}/oauth/v1/generate?grant_type=client_credentials`, { signal: AbortSignal.timeout(10000), headers: { Authorization: `Basic ${btoa(`${key}:${secret}`)}` } });
+  const result = await fetch(`${darajaBase()}/oauth/v1/generate?grant_type=client_credentials`, { signal: AbortSignal.timeout(10000), headers: { Authorization: `Basic ${btoa(`${key}:${secret}`)}` } });
   const data = await result.json().catch(() => null);
   if (!result.ok || typeof data?.access_token !== "string") throw new Error("Daraja authentication failed");
   return data.access_token as string;
 }
 
-Deno.serve(async (req) => {
+export async function handleMpesaStkPush(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply({ status: "not_started", error: "Method not allowed." }, 405);
+  if (!paymentCollectionEnabled) {
+    return reply({ status: "not_started", code: "PAYMENT_COLLECTION_DISABLED", error: "Payment collection is not available in this release." }, 503);
+  }
   let service: MpesaClient | null = null;
   let paymentId: string | null = null;
   let dispatchAttempted = false;
@@ -96,7 +103,7 @@ Deno.serve(async (req) => {
     const time = timestamp(), callback = new URL(callbackUrl); callback.searchParams.set("token", callbackSecret);
     const access = await accessToken(key, secret);
     dispatchAttempted = true;
-    const stk = await fetch(`${darajaBase}/mpesa/stkpush/v1/processrequest`, { method: "POST", signal: AbortSignal.timeout(20000), headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" }, body: JSON.stringify({ BusinessShortCode: shortcode, Password: btoa(`${shortcode}${passkey}${time}`), Timestamp: time, TransactionType: "CustomerPayBillOnline", Amount: amount, PartyA: phone, PartyB: shortcode, PhoneNumber: phone, CallBackURL: callback.toString(), AccountReference: `CS-${paymentId}`, TransactionDesc: `CareerSourcer ${tier} plan` }) });
+    const stk = await fetch(`${darajaBase()}/mpesa/stkpush/v1/processrequest`, { method: "POST", signal: AbortSignal.timeout(20000), headers: { Authorization: `Bearer ${access}`, "Content-Type": "application/json" }, body: JSON.stringify({ BusinessShortCode: shortcode, Password: btoa(`${shortcode}${passkey}${time}`), Timestamp: time, TransactionType: "CustomerPayBillOnline", Amount: amount, PartyA: phone, PartyB: shortcode, PhoneNumber: phone, CallBackURL: callback.toString(), AccountReference: `CS-${paymentId}`, TransactionDesc: `CareerSourcer ${tier} plan` }) });
     const data = await stk.json().catch(() => null);
     const { outcome, checkoutRequestId, merchantRequestId } = classifyStkInitiation(stk.ok, data);
     // A timeout, malformed reply, provider error, or failed persistence is not proof of non-payment.
@@ -114,4 +121,6 @@ Deno.serve(async (req) => {
     console.error("M-Pesa STK Push failed", error instanceof Error ? error.name : "unknown");
     return reply({ status: "not_started", error: "M-Pesa checkout could not be started." }, 502);
   }
-});
+}
+
+if (import.meta.main) Deno.serve(handleMpesaStkPush);

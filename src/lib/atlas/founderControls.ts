@@ -2,6 +2,7 @@ const amountFields = [
   "daily_accounted_micro_kes", "monthly_accounted_micro_kes", "monthly_settled_estimate_micro_kes",
   "monthly_priced_micro_kes", "monthly_legacy_estimate_micro_kes",
   "outstanding_micro_kes", "monthly_settled_credits", "global_daily_budget_micro_kes", "individual_daily_budget_micro_kes",
+  "global_monthly_budget_micro_kes", "global_monthly_committed_micro_kes",
 ] as const;
 const countFields = ["reserved_count", "uncertain_count", "monthly_requests", "monthly_failed_count", "monthly_overrun_count"] as const;
 export type FounderSnapshot = Record<typeof amountFields[number], string> & Record<typeof countFields[number], number> & {
@@ -32,4 +33,13 @@ export function formatMicroKes(value: string): string {
   const whole = amount / 1000000n;
   const fraction = (amount % 1000000n).toString().padStart(6, "0").replace(/0+$/, "").padEnd(2, "0");
   return `KSh ${whole.toLocaleString("en-KE")}.${fraction}`;
+}
+
+/** Returns non-negative cap headroom without losing micro-KES precision. */
+export function remainingMicroKes(cap: string, committed: string): string {
+  if (!/^\d{1,40}$/.test(cap) || !/^\d{1,40}$/.test(committed)) {
+    throw new Error("Invalid micro-KES value");
+  }
+  const remaining = BigInt(cap) - BigInt(committed);
+  return (remaining > 0n ? remaining : 0n).toString();
 }
