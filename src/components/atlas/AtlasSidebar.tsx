@@ -2,6 +2,9 @@ import { useMemo, useState } from "react";
 import {
   BarChart3,
   Compass,
+  Heart,
+  Sparkles,
+  Copy,
   FolderKanban,
   MessageSquareText,
   PanelLeftClose,
@@ -13,6 +16,14 @@ import {
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription
+} from "@/components/ui/dialog";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
 import type { AtlasConversationMessage } from "@/lib/atlas/types";
 import type { AtlasWorkspacePanel } from "./workspaceTypes";
@@ -62,6 +73,7 @@ export function AtlasSidebar({
   creditStatus,
 }: AtlasSidebarProps) {
   const [search, setSearch] = useState("");
+  const [copyStatus, setCopyStatus] = useState("");
   const prompts = useMemo(() => {
     const seen = new Set<string>();
     return [...recentMessages, ...currentMessages]
@@ -145,6 +157,96 @@ export function AtlasSidebar({
           <BarChart3 />
           {!collapsed && <span>My progress</span>}
         </Button>
+        <Button
+          asChild
+          variant="ghost"
+          className={navClass(false)}
+          title={collapsed ? "Explore plans" : undefined}
+        >
+          <Link to="/pricing" aria-label="Explore plans">
+            <Sparkles />
+            {!collapsed && <span>Explore plans</span>}
+          </Link>
+        </Button>
+
+        <Dialog>
+          <DialogTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className={navClass(false)}
+              aria-label="Support CareerSourcer"
+              title={collapsed ? "Support CareerSourcer" : undefined}
+              onClick={() => setCopyStatus("")}
+            >
+              <Heart className="text-atlas-accent" />
+              {!collapsed && <span>Support CareerSourcer</span>}
+            </Button>
+          </DialogTrigger>
+
+          <DialogContent className="w-[calc(100%_-_2rem)] max-w-md max-h-[85dvh] overflow-y-auto rounded-2xl">
+            <DialogHeader>
+              <Heart className="mb-2 h-8 w-8 text-primary" />
+              <DialogTitle>
+                Help us keep Atlas free.
+              </DialogTitle>
+              <DialogDescription>
+                CareerSourcer was built to give young people
+                access to practical skills, career guidance
+                and opportunities, regardless of their
+                financial background.
+              </DialogDescription>
+            </DialogHeader>
+
+            <p className="text-sm leading-6 text-muted-foreground">
+              If Atlas has helped you, consider supporting
+              our mission. Every contribution helps us keep
+              Atlas accessible and empower more learners.
+            </p>
+
+            <div className="rounded-xl border p-4">
+              <p className="text-xs text-muted-foreground">
+                Founder support contact
+              </p>
+
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                <a
+                  href="tel:+254113661145"
+                  className="text-xl font-semibold text-primary"
+                >
+                  0113 661 145
+                </a>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText("0113661145");
+                      setCopyStatus("Number copied.");
+                    } catch {
+                      setCopyStatus("Please copy the number manually.");
+                    }
+                  }}
+                >
+                  <Copy className="mr-1 h-4 w-4" />
+                  Copy number
+                </Button>
+              </div>
+
+              <p role="status" className="mt-2 text-xs">
+                {copyStatus}
+              </p>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              Support is entirely optional. Online payments
+              are coming soon. This is a contact number,
+              not a verified payment destination.
+            </p>
+          </DialogContent>
+        </Dialog>
       </nav>
 
       {!collapsed && (
