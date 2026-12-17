@@ -34,7 +34,7 @@ export interface AtlasConversationProps {
   focusMode?: boolean;
   composerFocusKey?: number;
   onDraftChange: (value: string) => void;
-  onSubmit: (files?: AtlasTextAttachment[], vision?: AtlasVisualReference) => void;
+  onSubmit: (files?: AtlasTextAttachment[], vision?: AtlasVisualReference) => boolean;
   visionEnabled?: boolean;
   attachmentsEnabled?: boolean;
   onModeChange?: (mode: AtlasResponseMode) => void;
@@ -245,6 +245,20 @@ export function AtlasConversation({
   const selectFiles = async (incoming: File[]) => {
     if (!attachmentsEnabled || streaming || reading.current || !incoming.length) return;
     setFileError(null);
+
+    const visuals = incoming.filter(file =>
+      /\.(png|jpe?g|webp|mp4|webm)$/i.test(file.name)
+    );
+
+    if (visionEnabled && visuals.length) {
+      if (incoming.length !== 1) {
+        setFileError("Attach one image or video at a time.");
+        return;
+      }
+      await selectVisual(visuals[0]);
+      return;
+    }
+
     if (files.length + incoming.length > ATLAS_ATTACHMENT_MAX_FILES) { setFileError("Choose at most three files."); return; }
     reading.current = true;
     setFileBusy(true);
@@ -325,7 +339,17 @@ export function AtlasConversation({
 
   const submit = () => {
     if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch) return;
-    onSubmit(attachmentsEnabled && files.length ? files : undefined, visionEnabled ? visual : undefined);
+    const accepted = onSubmit(
+      attachmentsEnabled && files.length ? files : undefined,
+      visionEnabled ? visual : undefined
+    );
+
+    if (!accepted) {
+      const message = "Atlas is not ready. Your attachments have been kept.";
+      if (visionEnabled) setVisualError(message);
+      else setFileError(message);
+      return;
+    }
     setVisual(undefined);
     setVisualError(null);
     setFiles([]);
@@ -489,12 +513,12 @@ export function AtlasConversation({
             className="flex items-end gap-2 rounded-xl border border-atlas-border bg-atlas-surface p-2 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] focus-within:border-atlas-accent/70"
           >
             {attachmentsEnabled && <>
-              <input ref={fileInput} type="file" multiple accept={ATLAS_ATTACHMENT_ACCEPT} className="hidden" onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void selectFiles(picked); }} />
-              <button type="button" disabled={streaming || fileBusy || files.length >= ATLAS_ATTACHMENT_MAX_FILES} onClick={() => fileInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach reference files" title="Attach text, code, PDF, DOCX, XLSX, captions or image text (OCR)"><Paperclip className="h-5 w-5" aria-hidden="true" /></button>
+              <input ref={fileInput} type="file" multiple accept={visionEnabled ? ATLAS_ATTACHMENT_ACCEPT + ',.mp4,.webm' : ATLAS_ATTACHMENT_ACCEPT} className="hidden" onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void selectFiles(picked); }} />
+              <button type="button" disabled={streaming || fileBusy || files.length >= ATLAS_ATTACHMENT_MAX_FILES} onClick={() => fileInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach reference files" title={visionEnabled ? "Attach files, images or videos" : "Attach documents or extract image text"}><Paperclip className="h-5 w-5" aria-hidden="true" /></button>
             </>}
             {visionEnabled && <>
               <input ref={visualInput} type="file" accept={ATLAS_VISUAL_ACCEPT} className="hidden" onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectVisual(picked); }} />
-              <button type="button" disabled={streaming || fileBusy} onClick={() => visualInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach visual reference (founder pilot)" title="Analyze image or short video clip (founder pilot)"><ScanEye className="h-5 w-5" aria-hidden="true" /></button>
+              <button type="button" disabled={streaming || fileBusy} onClick={() => visualInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Upload image or video" title="Analyze image or short video clip (founder pilot)"><ScanEye className="h-5 w-5" aria-hidden="true" /></button>
             </>}
             <textarea
               ref={textareaRef}

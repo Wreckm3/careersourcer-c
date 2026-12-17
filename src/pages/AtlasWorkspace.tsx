@@ -769,7 +769,14 @@ export default function AtlasWorkspace() {
                   messages={messages}
                   draft={draft}
                   onDraftChange={setDraft}
-                  onSubmit={(files, vision) => void send(draft, undefined, files, vision)}
+                  onSubmit={(files, vision) => {
+                    if (streaming || studyFlowBusy || !controllerContext || accessLocked) return false;
+                    if (vision && !visionEnabled) return false;
+                    if (files?.length && !attachmentsEnabled) return false;
+                    if ((files?.length || vision) && attachmentAccount.current !== controllerContext.userId) return false;
+                    void send(draft, undefined, files, vision);
+                    return true;
+                  }}
                   streaming={streaming || studyFlowBusy}
                   error={error?.message ?? null}
                   errorCanUpgrade={Boolean(error?.upgrade)}
