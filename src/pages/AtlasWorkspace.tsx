@@ -18,6 +18,7 @@ import { createAtlasMemoryService } from "@/lib/atlas/memoryService";
 import { streamAtlasResponse } from "@/lib/atlas/atlasTransport";
 import type { AtlasTextAttachment } from "../../supabase/functions/_shared/atlas/attachments";
 import type { AtlasVisualReference } from "../../supabase/functions/_shared/atlas/vision";
+import { mayUseAtlasVisionAccount } from "../../supabase/functions/_shared/atlas/ageEligibility";
 import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
@@ -83,10 +84,11 @@ export default function AtlasWorkspace() {
   const { tier: atlasTier, loading: atlasTierLoading, isFounder, isBetaTester, betaExpiresAt } = useAtlasEffectiveTier();
   const atlasCredits = useAtlasCredits();
   const refreshAtlasCredits = atlasCredits.refresh;
-  const [generationAccess, setGenerationAccess] = useState<{ userId: string | null; loading: boolean; allowed: boolean }>({
+  const [generationAccess, setGenerationAccess] = useState<{ userId: string | null; loading: boolean; allowed: boolean; visualAgeAllowed: boolean }>({
     userId: null,
     loading: true,
     allowed: false,
+    visualAgeAllowed: false,
   });
   const phases = usePhases(progress.selectedPath);
   const reducedMotion = useReducedMotion();
@@ -116,8 +118,9 @@ export default function AtlasWorkspace() {
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const attachmentsEnabled = import.meta.env.VITE_ATLAS_ATTACHMENTS_ENABLED === "true";
-  // The composer is visible only for locally verified learner access. The Edge Function repeats authorization.
-  const visionEnabled = import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
+  // Age eligibility is derived from the account RPC, not editable profile metadata.
+  const visionReleaseEnabled = import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
+  const visionEnabled = visionReleaseEnabled && generationAccess.userId === user?.id && generationAccess.visualAgeAllowed;
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
@@ -155,18 +158,25 @@ export default function AtlasWorkspace() {
   useEffect(() => {
     const userId = user?.id ?? null;
     if (!userId || authLoading || !sessionToken) {
-      setGenerationAccess({ userId, loading: Boolean(userId), allowed: false });
+      setGenerationAccess(previous => ({ userId, loading: Boolean(userId), allowed: false, visualAgeAllowed: Boolean(userId && previous.userId === userId && previous.visualAgeAllowed) }));
       return;
     }
 
     let active = true;
-    setGenerationAccess({ userId, loading: true, allowed: false });
+    setGenerationAccess(previous => ({ userId, loading: true, allowed: false, visualAgeAllowed: previous.userId === userId && previous.visualAgeAllowed }));
     void (async () => {
       try {
-        const { data, error } = await supabase.rpc("atlas_can_generate");
-        if (active) setGenerationAccess({ userId, loading: false, allowed: error === null && data === true });
+        const [access, age] = await Promise.allSettled([
+          supabase.rpc("atlas_can_generate"),
+          supabase.rpc("get_age_eligibility"),
+        ]);
+        if (active) setGenerationAccess({
+          userId, loading: false,
+          allowed: access.status === "fulfilled" && access.value.error === null && access.value.data === true,
+          visualAgeAllowed: age.status === "fulfilled" && age.value.error === null && mayUseAtlasVisionAccount(age.value.data),
+        });
       } catch {
-        if (active) setGenerationAccess({ userId, loading: false, allowed: false });
+        if (active) setGenerationAccess({ userId, loading: false, allowed: false, visualAgeAllowed: false });
       }
     })();
     return () => { active = false; };
@@ -781,6 +791,7 @@ export default function AtlasWorkspace() {
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
                   visionEnabled={visionEnabled}
+                  visionUnavailableReason={visionReleaseEnabled && composerMode === "ready" && !visionEnabled ? "Photo and video analysis is currently available to eligible adult learners aged 18 and over." : undefined}
                   accessChecking={composerMode === "rechecking"}
                   messages={messages}
                   draft={draft}

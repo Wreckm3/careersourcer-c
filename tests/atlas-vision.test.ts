@@ -68,7 +68,7 @@ test('image-aware preflight sends the exact multimodal input and rejects an exce
 });
 test('server pilot gates precede quota use and the existing metered path is preserved',()=>{
   const handler=readFileSync('supabase/functions/atlas/index.ts','utf8');assert.ok(handler.indexOf('if (parsed.data.visualReference) {')<handler.indexOf('db.rpc("consume_atlas_request"'));const gate=handler.slice(handler.indexOf('if (parsed.data.visualReference) {'),handler.indexOf('// Validate the saved message and project'));
-  assert.match(gate,/canUseAtlasVisualReference\(Deno\.env\.get\("ATLAS_VISION_PILOT_ENABLED"\) === "true", generationAccessResult\.data, generationAccessResult\.error\)/);
+  assert.match(gate,/canUseAtlasVisualReference\(Deno\.env\.get\("ATLAS_VISION_PILOT_ENABLED"\) === "true", generationAccessResult\.data, generationAccessResult\.error, accountEligibility\.data\)/);
   assert.doesNotMatch(gate,/founderEntitlementResult/);assert.match(handler,/ATLAS_VISION_PILOT_ENABLED/);assert.match(handler,/atlasVisionInput\(input, parsed.data.visualReference\)/);assert.match(handler,/checkAtlasLunaInput\(provider.apiKey, providerBody, ceiling\)/);
   const workspace=readFileSync('src/pages/AtlasWorkspace.tsx','utf8');assert.match(workspace,/Boolean\(files\?\.length \|\| vision\)/);assert.match(workspace,/visualReference: vision/);assert.match(workspace,/controller.prepareTurn\(controllerContext, priorMessages, prompt\)/);
 });
@@ -89,16 +89,22 @@ test('the Atlas request field accepts longer video samples without widening its 
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, extra: true }).success, false);
 });
 
-test('eligible non-founder mentorship can use vision; switch and access failures remain closed',()=>{
+test('eligible non-founder adult mentorship can use vision; teen and access failures remain closed',()=>{
+  const adult = { onboarding_status: 'adult_eligible' };
+  const teen = { onboarding_status: 'teen_eligible' };
   const freeLearner=resolveAtlasEntitlements(null,new Date(),false,false);
   assert.equal(freeLearner.tier,'free');
   assert.equal(authorizeAtlasFeature(freeLearner,'mentorship').allowed,true);
-  assert.equal(canUseAtlasVisualReference(true,true,null),true);
-  assert.equal(canUseAtlasVisualReference(false,true,null),false);
-  assert.equal(canUseAtlasVisualReference(true,false,null),false);
-  assert.equal(canUseAtlasVisualReference(true,null,null),false);
-  assert.equal(canUseAtlasVisualReference(true,'true',null),false);
-  assert.equal(canUseAtlasVisualReference(true,true,new Error('RPC failure')),false);
+  assert.equal(canUseAtlasVisualReference(true,true,null,adult),true);
+  assert.equal(canUseAtlasVisualReference(true,true,null,teen),false);
+  assert.equal(canUseAtlasVisualReference(true,true,null,null),false);
+  assert.equal(canUseAtlasVisualReference(true,true,null,{ onboarding_status: 'minimum_age_not_met' }),false);
+  assert.equal(canUseAtlasVisualReference(true,true,null,{ onboarding_status: 'additional_verification_required' }),false);
+  assert.equal(canUseAtlasVisualReference(false,true,null,adult),false);
+  assert.equal(canUseAtlasVisualReference(true,false,null,adult),false);
+  assert.equal(canUseAtlasVisualReference(true,null,null,adult),false);
+  assert.equal(canUseAtlasVisualReference(true,'true',null,adult),false);
+  assert.equal(canUseAtlasVisualReference(true,true,new Error('RPC failure'),adult),false);
 });
 
 test('composer stays mounted during same-account rechecks but never across account changes or denied access',()=>{
@@ -109,7 +115,10 @@ test('composer stays mounted during same-account rechecks but never across accou
   assert.equal(atlasComposerMode(null,'learner',true,false),'locked');
   assert.equal(atlasComposerMode('learner',null,false,true),'ready');
   const workspace=readFileSync('src/pages/AtlasWorkspace.tsx','utf8');
-  assert.match(workspace,/const visionEnabled = import\.meta\.env\.VITE_ATLAS_VISION_PILOT_ENABLED === "true"/);
+  assert.match(workspace,/const visionReleaseEnabled = import\.meta\.env\.VITE_ATLAS_VISION_PILOT_ENABLED === "true"/);
+  assert.match(workspace,/generationAccess\.userId === user\?\.id && generationAccess\.visualAgeAllowed/);
+  assert.match(workspace,/mayUseAtlasVisionAccount\(age\.value\.data\)/);
+  assert.match(workspace,/previous\.userId === userId && previous\.visualAgeAllowed/);
   assert.match(workspace,/accessChecking=\{composerMode === "rechecking"\}/);
   assert.match(workspace,/accessLocked \|\| workspaceCheckingAccess\) return false/);
   const composer=readFileSync('src/components/atlas/AtlasConversation.tsx','utf8');

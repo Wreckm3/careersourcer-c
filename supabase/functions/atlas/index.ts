@@ -402,8 +402,8 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     }
 
     if (parsed.data.visualReference) {
-      if (!canUseAtlasVisualReference(Deno.env.get("ATLAS_VISION_PILOT_ENABLED") === "true", generationAccessResult.data, generationAccessResult.error)) {
-        return json({ error: "Atlas visual analysis is not enabled for this account." }, 403);
+      if (!canUseAtlasVisualReference(Deno.env.get("ATLAS_VISION_PILOT_ENABLED") === "true", generationAccessResult.data, generationAccessResult.error, accountEligibility.data)) {
+        return json({ error: "Atlas visual analysis is currently available to eligible adult learners aged 18 and over." }, 403);
       }
       if (provider.provider !== "openai" || provider.model !== ATLAS_BETA_MODEL) return json({ error: "Visual analysis is unavailable for this provider." }, 503);
     }

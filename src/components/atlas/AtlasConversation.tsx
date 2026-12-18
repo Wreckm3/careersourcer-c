@@ -37,6 +37,7 @@ export interface AtlasConversationProps {
   onDraftChange: (value: string) => void;
   onSubmit: (files?: AtlasTextAttachment[], vision?: AtlasVisualReference) => boolean;
   visionEnabled?: boolean;
+  visionUnavailableReason?: string;
   attachmentsEnabled?: boolean;
   onModeChange?: (mode: AtlasResponseMode) => void;
   onPreparePrompt: (prompt: string) => void;
@@ -218,6 +219,7 @@ export function AtlasConversation({
   onSubmit,
   attachmentsEnabled = false,
   visionEnabled = false,
+  visionUnavailableReason,
   onPreparePrompt,
   onRetry,
   learningContent,
@@ -483,6 +485,7 @@ export function AtlasConversation({
               <span>{MENTOR_STYLE_DESCRIPTIONS[mentorStyle]} {!mentorStylePersisted && "Saved for this session only."}</span>
             </div>
           )}
+          {visionUnavailableReason && <p className="mb-2 text-xs text-atlas-muted">{visionUnavailableReason}</p>}
           {accessChecking && <p role="status" className="mb-2 text-xs text-atlas-muted">Checking Atlas access… your attachments will be kept.</p>}
           {attachmentsEnabled && <div className="mb-2 space-y-2">
             {youtubeIds.length === 1 && <AtlasYouTubeReference key={youtubeIds[0]} videoId={youtubeIds[0]} availableChars={ATLAS_ATTACHMENT_MAX_CHARS - files.reduce((sum, file) => sum + file.text.length, 0)} disabled={streaming || fileBusy || accessLocked || files.length >= ATLAS_ATTACHMENT_MAX_FILES || youtubeMismatch} attached={files.some(file => file.name === youtubeTranscriptName(youtubeIds[0]))} onAttach={attachTranscript} />}
@@ -503,7 +506,7 @@ export function AtlasConversation({
             {visual && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-3">
               <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? "Video frame preview · 4 sampled stills" : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualError(null); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
               <img src={visual.dataUrl} alt={visual.kind === "video" ? "Four sampled video frames with approximate times" : "Selected visual reference"} className="mt-2 max-h-48 max-w-full rounded object-contain" />
-              <p className="mt-2 leading-5">Review before sending. Only this compressed preview is sent to Atlas and its AI provider. Video audio and intervening motion are unavailable. Normal metered credits apply. Only share media you have permission to share.</p>
+              <p className="mt-2 leading-5">Review before sending. Only this compressed preview is sent to Atlas and OpenAI on send. Video audio and intervening motion are unavailable. Normal metered credits apply. Only share authorized work; avoid identifiable photos of minors, personal data, identification documents, passwords and confidential material.</p>
             </div>}
             {fileBusy && !attachmentsEnabled && <p role="status">Preparing reference locally…</p>}
           </div>}

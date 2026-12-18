@@ -1,11 +1,13 @@
+import { mayUseAtlasVisionAccount } from "./ageEligibility.ts";
+
 /** Narrow vision-pilot wire contract. No remote URLs, files, tools or original videos. */
 export const ATLAS_VISION_MAX_DATA_URL = 240_000;
 export const ATLAS_VISION_REQUEST_BYTES = 512_000;
 export const ATLAS_VISION_MAX_DIMENSION = 1400;
 export const ATLAS_VISION_MAX_SECONDS = 300;
 /** The release switch and fresh server-authorized learner access are mandatory. */
-export function canUseAtlasVisualReference(enabled: boolean, generationAllowed: unknown, generationError: unknown): boolean {
-  return enabled === true && generationAllowed === true && (generationError === null || generationError === undefined);
+export function canUseAtlasVisualReference(enabled: boolean, generationAllowed: unknown, generationError: unknown, ageEligibility: unknown): boolean {
+  return enabled === true && generationAllowed === true && (generationError === null || generationError === undefined) && mayUseAtlasVisionAccount(ageEligibility);
 }
 
 export type AtlasVisualReference = {

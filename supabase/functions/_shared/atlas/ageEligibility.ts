@@ -12,6 +12,11 @@ export function mayUseAtlasAccount(ageResult: unknown): boolean {
   return onboarding === "adult_eligible" || onboarding === "teen_eligible";
 }
 
+/** Visual uploads are open across eligible adult tiers while youth-media privacy review remains outstanding. */
+export function mayUseAtlasVisionAccount(ageResult: unknown): boolean {
+  return record(ageResult)?.onboarding_status === "adult_eligible";
+}
+
 /** Groq additionally requires an independently assured adult status. */
 export function mayUseAtlasProvider(provider: string, providerEligibility: unknown): boolean {
   if (provider !== "groq") return true;
