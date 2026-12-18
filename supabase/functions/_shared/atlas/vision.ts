@@ -3,6 +3,11 @@ export const ATLAS_VISION_MAX_DATA_URL = 240_000;
 export const ATLAS_VISION_REQUEST_BYTES = 512_000;
 export const ATLAS_VISION_MAX_DIMENSION = 1400;
 export const ATLAS_VISION_MAX_SECONDS = 300;
+/** The release switch and fresh server-authorized learner access are mandatory. */
+export function canUseAtlasVisualReference(enabled: boolean, generationAllowed: unknown, generationError: unknown): boolean {
+  return enabled === true && generationAllowed === true && (generationError === null || generationError === undefined);
+}
+
 export type AtlasVisualReference = {
   kind: 'image' | 'video';
   dataUrl: string;

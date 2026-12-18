@@ -24,6 +24,7 @@ export interface AtlasConversationProps {
   error: string | null;
   errorCanUpgrade?: boolean;
   accessLocked: boolean;
+  accessChecking?: boolean;
   mode?: AtlasResponseMode;
   mentorStyle?: MentorStyle;
   onMentorStyleChange?: (style: MentorStyle) => void;
@@ -204,6 +205,7 @@ export function AtlasConversation({
   error,
   errorCanUpgrade = false,
   accessLocked,
+  accessChecking = false,
   mentorStyle,
   onMentorStyleChange,
   mentorStylePersisted = true,
@@ -336,6 +338,7 @@ export function AtlasConversation({
   };
 
   const submit = () => {
+    if (accessChecking) return; // Retain the locally selected file until the same account is verified again.
     if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch) return;
     const accepted = onSubmit(
       attachmentsEnabled && files.length ? files : undefined,
@@ -480,6 +483,7 @@ export function AtlasConversation({
               <span>{MENTOR_STYLE_DESCRIPTIONS[mentorStyle]} {!mentorStylePersisted && "Saved for this session only."}</span>
             </div>
           )}
+          {accessChecking && <p role="status" className="mb-2 text-xs text-atlas-muted">Checking Atlas access… your attachments will be kept.</p>}
           {attachmentsEnabled && <div className="mb-2 space-y-2">
             {youtubeIds.length === 1 && <AtlasYouTubeReference key={youtubeIds[0]} videoId={youtubeIds[0]} availableChars={ATLAS_ATTACHMENT_MAX_CHARS - files.reduce((sum, file) => sum + file.text.length, 0)} disabled={streaming || fileBusy || accessLocked || files.length >= ATLAS_ATTACHMENT_MAX_FILES || youtubeMismatch} attached={files.some(file => file.name === youtubeTranscriptName(youtubeIds[0]))} onAttach={attachTranscript} />}
             {youtubeIds.length > 1 && <p role="status" className="text-xs text-atlas-muted">To import a transcript, use one YouTube video link per draft.</p>}
@@ -517,7 +521,7 @@ export function AtlasConversation({
               </label>
             )}
             {visionEnabled && (
-              <label className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-within:ring-2 focus-within:ring-atlas-accent has-[:disabled]:opacity-40" title="Select a photo or video (founder pilot)">
+              <label className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-within:ring-2 focus-within:ring-atlas-accent has-[:disabled]:opacity-40" title="Select a photo or video">
                 <ScanEye className="h-5 w-5" aria-hidden="true" />
                 <input type="file" aria-label="Upload image or video" accept={ATLAS_VISUAL_ACCEPT} disabled={streaming || fileBusy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectVisual(picked); }} />
               </label>
@@ -542,7 +546,7 @@ export function AtlasConversation({
             />
             <button
               type="submit"
-              disabled={streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual))}
+              disabled={accessChecking || streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual))}
               className="atlas-send-button grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-atlas-accent text-atlas-button-foreground disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent focus-visible:ring-offset-2 focus-visible:ring-offset-atlas-surface"
               aria-label={streaming ? "Atlas is responding" : "Send message"}
             >

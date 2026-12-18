@@ -22,6 +22,7 @@ import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
 import { createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
+import { atlasComposerMode } from "@/lib/atlas/composerAccess";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
 import { AtlasContextPanel, type AtlasWorkspaceProject } from "@/components/atlas/AtlasContextPanel";
@@ -115,7 +116,8 @@ export default function AtlasWorkspace() {
   const mentorStyleEnabled = import.meta.env.VITE_ATLAS_MENTOR_STYLE_ENABLED === "true";
   const experienceEnabled = import.meta.env.VITE_ATLAS_EXPERIENCE_ENABLED !== "false";
   const attachmentsEnabled = import.meta.env.VITE_ATLAS_ATTACHMENTS_ENABLED === "true";
-  const visionEnabled = !atlasTierLoading && isFounder && import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
+  // The composer is visible only for locally verified learner access. The Edge Function repeats authorization.
+  const visionEnabled = import.meta.env.VITE_ATLAS_VISION_PILOT_ENABLED === "true";
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
@@ -375,6 +377,19 @@ export default function AtlasWorkspace() {
   );
   const generationAccessLoading = authLoading || !user || generationAccess.userId !== user.id || generationAccess.loading;
   const accessLocked = generationAccessLoading || !generationAccess.allowed;
+  const workspaceCheckingAccess = atlasTierLoading || authLoading || subscriptionLoading || generationAccessLoading;
+  const [verifiedComposerAccount, setVerifiedComposerAccount] = useState<string | null>(null);
+  const composerMode = atlasComposerMode(user?.id ?? null, verifiedComposerAccount, workspaceCheckingAccess, !accessLocked);
+  // A same-account entitlement refresh must not unmount the native file picker.
+  // A different account or a confirmed denial cannot retain the previous composer.
+  useLayoutEffect(() => {
+    const currentAccount = user?.id ?? null;
+    setVerifiedComposerAccount(previous =>
+      !currentAccount ? null : workspaceCheckingAccess
+        ? previous === currentAccount ? previous : null
+        : accessLocked ? null : currentAccount
+    );
+  }, [user?.id, workspaceCheckingAccess, accessLocked]);
   const orbState: AtlasOrbState = error
     ? "error"
     : streaming
@@ -456,7 +471,7 @@ export default function AtlasWorkspace() {
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
     const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
-    if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked) return;
+    if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
     const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
@@ -523,7 +538,7 @@ export default function AtlasWorkspace() {
         setStreaming(false);
       }
     }
-  }, [accessLocked, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -747,11 +762,11 @@ export default function AtlasWorkspace() {
 
           <div className="flex min-h-0 flex-1">
             <section className="flex min-h-0 min-w-0 flex-1">
-              {atlasTierLoading || authLoading || subscriptionLoading || generationAccessLoading ? (
+              {composerMode === "loading" ? (
                 <div className="grid h-full w-full place-items-center" aria-live="polite">
                   <div className="h-16 w-16 animate-pulse rounded-full border border-atlas-border bg-atlas-surface" aria-label="Loading Atlas workspace" />
                 </div>
-              ) : accessLocked ? (
+              ) : composerMode === "locked" ? (
                 <div className="grid h-full w-full place-items-center px-5">
                   <div className="w-full max-w-md border border-atlas-border bg-atlas-surface p-6 text-center">
                     <p className="text-sm font-medium text-atlas-foreground">Atlas access is not available for this account yet</p>
@@ -766,11 +781,12 @@ export default function AtlasWorkspace() {
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
                   visionEnabled={visionEnabled}
+                  accessChecking={composerMode === "rechecking"}
                   messages={messages}
                   draft={draft}
                   onDraftChange={setDraft}
                   onSubmit={(files, vision) => {
-                    if (streaming || studyFlowBusy || !controllerContext || accessLocked) return false;
+                    if (streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return false;
                     if (vision && !visionEnabled) return false;
                     if (files?.length && !attachmentsEnabled) return false;
                     if ((files?.length || vision) && attachmentAccount.current !== controllerContext.userId) return false;
@@ -790,7 +806,7 @@ export default function AtlasWorkspace() {
                   experienceTheme={experienceTheme}
                   focusMode={focusMode}
                   composerFocusKey={composerFocusKey}
-                  onRetry={lastFailedPrompt ? retry : undefined}
+                  onRetry={lastFailedPrompt && !workspaceCheckingAccess ? retry : undefined}
                 />
               )}
             </section>

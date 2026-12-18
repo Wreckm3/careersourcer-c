@@ -51,7 +51,7 @@ import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions
 
 import { ATLAS_ATTACHMENT_GUIDANCE, attachAtlasText, validateAtlasAttachments } from "../_shared/atlas/attachments.ts";
 import { ATLAS_YOUTUBE_GUIDANCE, findYouTubeVideoIds } from "../_shared/atlas/youtube.ts";
-import { ATLAS_VISION_GUIDANCE, ATLAS_VISION_REQUEST_BYTES, atlasVisionInput, validateAtlasVisual, readAtlasBoundedJson } from "../_shared/atlas/vision.ts";
+import { ATLAS_VISION_GUIDANCE, ATLAS_VISION_REQUEST_BYTES, atlasVisionInput, validateAtlasVisual, readAtlasBoundedJson, canUseAtlasVisualReference } from "../_shared/atlas/vision.ts";
 import { AtlasVisualReferenceRequest } from "../_shared/atlas/visionRequest.ts";
 
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
@@ -402,7 +402,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
     }
 
     if (parsed.data.visualReference) {
-      if (Deno.env.get("ATLAS_VISION_PILOT_ENABLED") !== "true" || founderEntitlementResult.error || founderEntitlementResult.data !== true || generationAccessResult.error || generationAccessResult.data !== true) {
+      if (!canUseAtlasVisualReference(Deno.env.get("ATLAS_VISION_PILOT_ENABLED") === "true", generationAccessResult.data, generationAccessResult.error)) {
         return json({ error: "Atlas visual analysis is not enabled for this account." }, 403);
       }
       if (provider.provider !== "openai" || provider.model !== ATLAS_BETA_MODEL) return json({ error: "Visual analysis is unavailable for this provider." }, 503);

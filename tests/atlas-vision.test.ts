@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {atlasVisualKind, readAtlasVisual, ATLAS_VISUAL_ACCEPT, ATLAS_VISUAL_IMAGE_MAX_BYTES, ATLAS_VISUAL_VIDEO_MAX_BYTES} from '../src/lib/atlas/visualExtract.ts';
-import {atlasVisionInput,boundedJpegDataUrl,validateAtlasVisual,readAtlasBoundedJson,ATLAS_VISION_GUIDANCE} from '../supabase/functions/_shared/atlas/vision.ts';
+import {atlasVisionInput,boundedJpegDataUrl,validateAtlasVisual,readAtlasBoundedJson,ATLAS_VISION_GUIDANCE,canUseAtlasVisualReference} from '../supabase/functions/_shared/atlas/vision.ts';
 import { AtlasVisualReferenceRequest } from '../supabase/functions/_shared/atlas/visionRequest.ts';
+import { resolveAtlasEntitlements, authorizeAtlasFeature } from '../supabase/functions/_shared/atlas/entitlements.ts';
+import { atlasComposerMode } from '../src/lib/atlas/composerAccess.ts';
 import {atlasOperationPayloadHash} from '../supabase/functions/_shared/atlas/operationIdentity.ts';
 import {checkAtlasLunaInput} from '../supabase/functions/_shared/atlas/inputPreflight.ts';
 const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAwAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD2qiiiqPECiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//2Q==';
@@ -65,7 +67,9 @@ test('image-aware preflight sends the exact multimodal input and rejects an exce
   assert.equal(await checkAtlasLunaInput('test',body,2000,(async()=>new Response('{}',{status:400})) as typeof fetch),'unavailable');
 });
 test('server pilot gates precede quota use and the existing metered path is preserved',()=>{
-  const handler=readFileSync('supabase/functions/atlas/index.ts','utf8');assert.ok(handler.indexOf('if (parsed.data.visualReference) {')<handler.indexOf('db.rpc("consume_atlas_request"'));assert.match(handler,/founderEntitlementResult\.data !== true/);assert.match(handler,/ATLAS_VISION_PILOT_ENABLED/);assert.match(handler,/atlasVisionInput\(input, parsed.data.visualReference\)/);assert.match(handler,/checkAtlasLunaInput\(provider.apiKey, providerBody, ceiling\)/);
+  const handler=readFileSync('supabase/functions/atlas/index.ts','utf8');assert.ok(handler.indexOf('if (parsed.data.visualReference) {')<handler.indexOf('db.rpc("consume_atlas_request"'));const gate=handler.slice(handler.indexOf('if (parsed.data.visualReference) {'),handler.indexOf('// Validate the saved message and project'));
+  assert.match(gate,/canUseAtlasVisualReference\(Deno\.env\.get\("ATLAS_VISION_PILOT_ENABLED"\) === "true", generationAccessResult\.data, generationAccessResult\.error\)/);
+  assert.doesNotMatch(gate,/founderEntitlementResult/);assert.match(handler,/ATLAS_VISION_PILOT_ENABLED/);assert.match(handler,/atlasVisionInput\(input, parsed.data.visualReference\)/);assert.match(handler,/checkAtlasLunaInput\(provider.apiKey, providerBody, ceiling\)/);
   const workspace=readFileSync('src/pages/AtlasWorkspace.tsx','utf8');assert.match(workspace,/Boolean\(files\?\.length \|\| vision\)/);assert.match(workspace,/visualReference: vision/);assert.match(workspace,/controller.prepareTurn\(controllerContext, priorMessages, prompt\)/);
 });
 
@@ -83,4 +87,31 @@ test('the Atlas request field accepts longer video samples without widening its 
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, timestampsMs: [30000, 105000, 180000, 300001] }).success, false);
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, timestampsMs: [1, 2, 3, 4, 5] }).success, false);
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, extra: true }).success, false);
+});
+
+test('eligible non-founder mentorship can use vision; switch and access failures remain closed',()=>{
+  const freeLearner=resolveAtlasEntitlements(null,new Date(),false,false);
+  assert.equal(freeLearner.tier,'free');
+  assert.equal(authorizeAtlasFeature(freeLearner,'mentorship').allowed,true);
+  assert.equal(canUseAtlasVisualReference(true,true,null),true);
+  assert.equal(canUseAtlasVisualReference(false,true,null),false);
+  assert.equal(canUseAtlasVisualReference(true,false,null),false);
+  assert.equal(canUseAtlasVisualReference(true,null,null),false);
+  assert.equal(canUseAtlasVisualReference(true,'true',null),false);
+  assert.equal(canUseAtlasVisualReference(true,true,new Error('RPC failure')),false);
+});
+
+test('composer stays mounted during same-account rechecks but never across account changes or denied access',()=>{
+  assert.equal(atlasComposerMode('learner','learner',true,false),'rechecking');
+  assert.equal(atlasComposerMode('learner','another',true,false),'loading');
+  assert.equal(atlasComposerMode('learner',null,true,false),'loading');
+  assert.equal(atlasComposerMode('learner','learner',false,false),'locked');
+  assert.equal(atlasComposerMode(null,'learner',true,false),'locked');
+  assert.equal(atlasComposerMode('learner',null,false,true),'ready');
+  const workspace=readFileSync('src/pages/AtlasWorkspace.tsx','utf8');
+  assert.match(workspace,/const visionEnabled = import\.meta\.env\.VITE_ATLAS_VISION_PILOT_ENABLED === "true"/);
+  assert.match(workspace,/accessChecking=\{composerMode === "rechecking"\}/);
+  assert.match(workspace,/accessLocked \|\| workspaceCheckingAccess\) return false/);
+  const composer=readFileSync('src/components/atlas/AtlasConversation.tsx','utf8');
+  assert.match(composer,/if \(accessChecking\) return;/);
 });
