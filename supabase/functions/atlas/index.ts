@@ -51,7 +51,8 @@ import { TEAM_ATLAS_PLACEHOLDER, completedTeamAtlasAnswer, teamAtlasInstructions
 
 import { ATLAS_ATTACHMENT_GUIDANCE, attachAtlasText, validateAtlasAttachments } from "../_shared/atlas/attachments.ts";
 import { ATLAS_YOUTUBE_GUIDANCE, findYouTubeVideoIds } from "../_shared/atlas/youtube.ts";
-import { ATLAS_VISION_GUIDANCE, ATLAS_VISION_MAX_DATA_URL, ATLAS_VISION_REQUEST_BYTES, atlasVisionInput, validateAtlasVisual, readAtlasBoundedJson } from "../_shared/atlas/vision.ts";
+import { ATLAS_VISION_GUIDANCE, ATLAS_VISION_REQUEST_BYTES, atlasVisionInput, validateAtlasVisual, readAtlasBoundedJson } from "../_shared/atlas/vision.ts";
+import { AtlasVisualReferenceRequest } from "../_shared/atlas/visionRequest.ts";
 
 const Message = z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(2000) });
 const Lesson = z.object({ skillLevel: z.string().max(80), categoryId: z.string().max(120), branchId: z.string().max(120), lessonId: z.string().max(120), mission: z.string().max(1000), missionCompleted: z.boolean(), toolsLearned: z.array(z.string().max(80)).max(12), projectCompleted: z.string().max(300).nullable(), progress: z.object({ lessonIndex: z.number().int().nonnegative(), totalLessons: z.number().int().positive(), completedInBranch: z.number().int().nonnegative(), percentBranch: z.number().min(0).max(100), streakCurrent: z.number().int().nonnegative() }), nextMission: z.object({ id: z.string().max(120), title: z.string().max(200), mission: z.string().max(1000) }).nullable() });
@@ -99,7 +100,7 @@ const Request = z.object({
   mentorStyle: z.enum(MENTOR_STYLES).optional(),
   experienceV1: z.literal(true).optional(),
   textAttachments: z.array(z.object({ name: z.string().max(100), text: z.string().max(6000) }).strict()).min(1).max(3).optional(),
-  visualReference: z.object({ kind: z.enum(["image", "video"]), dataUrl: z.string().max(ATLAS_VISION_MAX_DATA_URL), timestampsMs: z.array(z.number().int().min(0).max(60000)).max(4) }).strict().optional(),
+  visualReference: AtlasVisualReferenceRequest.optional(),
   teamTaskId: z.string().uuid().optional(),
   teamProjectMessageId: z.string().uuid().optional(),
   studyFlowOperation: z.enum(["generate", "revise", "assess"]).optional(),
