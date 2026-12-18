@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { AtlasIcon } from "@/components/career/AtlasIcon";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowLeft, ArrowRight, Search, Sparkles, Lock } from "lucide-react";
 import { getCategory, searchBranches, getBranchProgress } from "@/data/curriculum";
@@ -42,12 +43,17 @@ export default function Category() {
       transition={{ duration: 0.3 }}
     >
       <div className="max-w-4xl mx-auto">
-        <button
-          onClick={() => navigate("/paths")}
-          className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
-        >
-          <ArrowLeft className="w-4 h-4" /> All categories
-        </button>
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <button
+            onClick={() => navigate("/paths")}
+            className="flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ArrowLeft className="w-4 h-4" /> All categories
+          </button>
+          <Link to="/atlas" className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-primary/30 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <AtlasIcon className="h-5 w-5 shrink-0" /> Open Atlas
+          </Link>
+        </div>
 
         <motion.div
           className="mb-8"

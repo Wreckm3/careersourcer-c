@@ -206,7 +206,7 @@ export default function Auth() {
           setLoading(false);
           return;
         }
-        navigate("/paths", { replace: true });
+        navigate(nextPath, { replace: true });
         return;
       }
 

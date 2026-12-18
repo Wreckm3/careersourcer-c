@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import { AtlasIcon } from "@/components/career/AtlasIcon";
 import { motion, useReducedMotion } from "framer-motion";
 import { Monitor, Briefcase, Palette, ArrowRight, ArrowLeft } from "lucide-react";
 import { categories } from "@/data/curriculum";
@@ -43,7 +44,7 @@ export default function PathSelection() {
         </motion.button>
 
         <motion.div
-          className="text-center mb-14"
+          className="text-center mb-8"
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3 }}
@@ -55,6 +56,18 @@ export default function PathSelection() {
             Explore technology, business or creative work. Pick a subject and try the first lessons for free.
           </p>
         </motion.div>
+
+        <Link
+          to="/atlas"
+          className="group mb-8 flex items-center gap-3 rounded-2xl border border-primary/30 bg-card p-4 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-4 sm:p-5"
+        >
+          <AtlasIcon className="h-11 w-11 shrink-0 rounded-xl" />
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base font-bold text-foreground">Open Atlas</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Not sure where to begin? Get guidance for your goals and projects.</p>
+          </div>
+          <ArrowRight className="h-5 w-5 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+        </Link>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {categories.map((cat, i) => {

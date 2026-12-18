@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, Compass, BookOpen, BarChart3, Target, Zap, User, LogIn, Users } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
 import { useAuth } from "@/hooks/useAuth";
+import { AtlasIcon } from "@/components/career/AtlasIcon";
 import { useState, useEffect } from "react";
 
 const rotatingPhrases = [
@@ -59,33 +60,39 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen bg-background">
-      <motion.button
-        onClick={() => navigate("/")}
-        className="fixed top-5 left-5 z-50 flex h-10 w-20 items-center justify-center rounded-xl border border-white/20 bg-slate-950/95 px-2 shadow-lg ring-1 ring-black/20 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        whileTap={{ scale: 0.96 }}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.25 }}
-        aria-label="CareerSourcer home"
-      >
-        <img src="/new-logo.png" alt="" className="h-6 w-auto object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]" />
-      </motion.button>
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 py-4 sm:px-5 sm:py-5">
+        <motion.button
+          onClick={() => navigate("/")}
+          className="pointer-events-auto flex h-10 w-20 items-center justify-center rounded-xl border border-white/20 bg-slate-950/95 px-2 shadow-lg ring-1 ring-black/20 transition-transform hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          whileTap={{ scale: 0.96 }}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.25 }}
+          aria-label="CareerSourcer home"
+        >
+          <img src="/new-logo.png" alt="" className="h-6 w-auto object-contain drop-shadow-[0_1px_1px_rgba(0,0,0,0.65)]" />
+        </motion.button>
 
-      {/* Profile icon */}
-      <motion.button
-        onClick={() => navigate(user ? "/profile" : "/auth")}
-        className="fixed top-5 right-16 z-50 w-10 h-10 rounded-full border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-        whileTap={{ scale: 0.9 }}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.5 }}
-        aria-label={user ? "Profile" : "Sign in"}
-      >
-        {user ? <User className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
-      </motion.button>
+        <nav aria-label="Primary navigation" className="pointer-events-auto flex items-center gap-2 sm:gap-3">
+          <Link to="/atlas" className="inline-flex h-10 items-center gap-2 rounded-xl border border-primary/35 bg-card px-3 text-sm font-semibold text-foreground shadow-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+            <AtlasIcon className="h-5 w-5 shrink-0" /> Atlas
+          </Link>
+          <motion.button
+            onClick={() => navigate(user ? "/profile" : "/auth")}
+            className="w-10 h-10 rounded-full border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            whileTap={{ scale: 0.9 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ delay: 0.5 }}
+            aria-label={user ? "Profile" : "Sign in"}
+          >
+            {user ? <User className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+          </motion.button>
+        </nav>
+      </header>
 
       {/* HERO */}
-      <section className="min-h-screen flex flex-col items-center justify-center px-6 text-center relative">
+      <section className="min-h-screen flex flex-col items-center justify-center px-5 pt-24 pb-12 text-center relative">
         <div className="absolute inset-0 pointer-events-none overflow-hidden">
           <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[500px] h-[500px] rounded-full bg-accent-blue/5 blur-[120px]" />
         </div>
@@ -99,7 +106,7 @@ export default function Landing() {
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.4 }}
-                className="block whitespace-nowrap"
+                className="block"
               >
                 {headline}
               </motion.span>
@@ -107,33 +114,29 @@ export default function Landing() {
           </h1>
 
           <motion.p {...fadeUp(0.3)} className="text-muted-foreground text-base sm:text-lg max-w-md">
-            Try practical lessons in technology, business and creative skills. Build something you can show, even if you're starting from scratch.
+            Meet Atlas, your AI career mentor. Get step-by-step guidance, explore practical skills, and build real projects—even if you're starting from scratch.
           </motion.p>
 
-          <motion.div {...fadeUp(0.5)} className="flex flex-col sm:flex-row gap-3 mt-2">
-            <motion.button
-              onClick={() => navigate(primaryDest)}
-              className="group inline-flex items-center justify-center gap-2.5 px-8 py-3.5 rounded-xl bg-accent-blue text-primary-foreground font-semibold text-base"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-            >
-              {primaryLabel}
-              <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
-            </motion.button>
-            <motion.button
-              onClick={() => navigate("/paths")}
-              className="inline-flex items-center justify-center px-8 py-3.5 rounded-xl border border-border text-foreground font-semibold text-base hover:bg-muted transition-colors"
-              whileTap={{ scale: 0.97 }}
-            >
-              Explore Paths
-            </motion.button>
-            <motion.button
-              onClick={() => navigate("/demo")}
-              className="inline-flex items-center justify-center px-5 py-3.5 rounded-xl border border-primary/35 text-primary font-semibold text-base hover:bg-primary/10 transition-colors"
-              whileTap={{ scale: 0.97 }}
-            >
+          <motion.div {...fadeUp(0.5)} className="flex w-full flex-col items-stretch gap-3 sm:w-auto sm:items-center">
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <Link
+                to="/atlas"
+                className="group inline-flex items-center justify-center gap-2.5 rounded-xl bg-accent-blue px-7 py-3.5 text-base font-semibold text-primary-foreground transition-transform hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <AtlasIcon className="h-5 w-5 shrink-0" />
+                {user ? "Open Atlas" : "Meet Atlas"}
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+              </Link>
+              <Link
+                to="/paths"
+                className="inline-flex items-center justify-center rounded-xl border border-border px-7 py-3.5 text-base font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                {user && hasProgress ? "Continue learning" : "Explore paths"}
+              </Link>
+            </div>
+            <Link to="/demo" className="self-center rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
               Try the demo
-            </motion.button>
+            </Link>
           </motion.div>
         </motion.div>
       </section>
