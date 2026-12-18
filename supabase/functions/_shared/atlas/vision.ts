@@ -2,7 +2,7 @@
 export const ATLAS_VISION_MAX_DATA_URL = 240_000;
 export const ATLAS_VISION_REQUEST_BYTES = 512_000;
 export const ATLAS_VISION_MAX_DIMENSION = 1400;
-export const ATLAS_VISION_MAX_SECONDS = 60;
+export const ATLAS_VISION_MAX_SECONDS = 300;
 export type AtlasVisualReference = {
   kind: 'image' | 'video';
   dataUrl: string;

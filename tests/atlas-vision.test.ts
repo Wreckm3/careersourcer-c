@@ -1,18 +1,43 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {atlasVisualKind, readAtlasVisual, ATLAS_VISUAL_ACCEPT, ATLAS_VISUAL_IMAGE_MAX_BYTES, ATLAS_VISUAL_VIDEO_MAX_BYTES} from '../src/lib/atlas/visualExtract.ts';
 import {atlasVisionInput,boundedJpegDataUrl,validateAtlasVisual,readAtlasBoundedJson,ATLAS_VISION_GUIDANCE} from '../supabase/functions/_shared/atlas/vision.ts';
 import {atlasOperationPayloadHash} from '../supabase/functions/_shared/atlas/operationIdentity.ts';
 import {checkAtlasLunaInput} from '../supabase/functions/_shared/atlas/inputPreflight.ts';
 const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAwAEADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD2qiiiqPECiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooAKKKKACiiigAooooA//2Q==';
 const image = {kind:'image' as const,dataUrl:jpeg,timestampsMs:[]};
 const video = {kind:'video' as const,dataUrl:jpeg,timestampsMs:[100,350,600,850]};
+test('recognizes mobile gallery filenames, MIME-only selections and larger local source limits',()=>{
+  assert.equal(atlasVisualKind({name:'IMG_1234.MOV',type:''}),'video');
+  assert.equal(atlasVisualKind({name:'content',type:'video/quicktime'}),'video');
+  assert.equal(atlasVisualKind({name:'photo',type:'image/jpeg'}),'image');
+  assert.equal(atlasVisualKind({name:'IMG.HEIC',type:'image/heic'}),'image');
+  assert.equal(atlasVisualKind({name:'picture.svg',type:'image/svg+xml'}),undefined);
+  assert.match(ATLAS_VISUAL_ACCEPT,/image\/\*,video\/\*/);
+  assert.equal(ATLAS_VISUAL_IMAGE_MAX_BYTES,25*1024*1024);
+  assert.equal(ATLAS_VISUAL_VIDEO_MAX_BYTES,250*1024*1024);
+});
+test('rejects oversized media before decoding or creating a preview',async()=>{
+  await assert.rejects(readAtlasVisual({name:'photo.jpg',type:'image/jpeg',size:ATLAS_VISUAL_IMAGE_MAX_BYTES+1} as File),/25 MB/);
+  await assert.rejects(readAtlasVisual({name:'clip.mov',type:'video/quicktime',size:ATLAS_VISUAL_VIDEO_MAX_BYTES+1} as File),/250 MB/);
+});
+test('uses a single, native, directly tappable visual file input',()=>{
+  const component=readFileSync('src/components/atlas/AtlasConversation.tsx','utf8');
+  assert.match(component,/<input type="file" aria-label="Upload image or video" accept=\{ATLAS_VISUAL_ACCEPT\}/);
+  assert.doesNotMatch(component,/visualInput\.current\?\.click\(\)/);
+  assert.match(component,/atlasVisualKind\(file\)/);
+});
 test('accepts one bounded JPEG or a four-frame sheet with ordered timestamps',()=>{
   assert.ok(boundedJpegDataUrl(jpeg)); assert.ok(validateAtlasVisual(image)); assert.ok(validateAtlasVisual(video));
 });
 test('rejects external URLs, malformed data, extra fields, invalid kind, timestamps and oversize',()=>{
   for(const dataUrl of ['https://example.com/a.jpg','data:image/png;base64,AAAA','data:image/jpeg;base64,AAAA',jpeg.slice(0,-8),jpeg+'A'.repeat(240000)]) assert.equal(validateAtlasVisual({...image,dataUrl}),false);
-  for(const ref of [{...image,extra:1},{...image,kind:'audio'},{...image,timestampsMs:[1]},{...video,timestampsMs:[0,0,2,3]},{...video,timestampsMs:[0,1,2,60001]},{...video,timestampsMs:[1,2,3]},{...video,timestampsMs:[0,1,2,2.5]}]) assert.equal(validateAtlasVisual(ref),false);
+  for(const ref of [{...image,extra:1},{...image,kind:'audio'},{...image,timestampsMs:[1]},{...video,timestampsMs:[0,0,2,3]},{...video,timestampsMs:[0,1,2,300001]},{...video,timestampsMs:[1,2,3]},{...video,timestampsMs:[0,1,2,2.5]}]) assert.equal(validateAtlasVisual(ref),false);
+});
+test('accepts timestamps from a five-minute clip while retaining the four-frame bound',()=>{
+  assert.ok(validateAtlasVisual({...video,timestampsMs:[30000,105000,180000,255000]}));
+  assert.equal(validateAtlasVisual({...video,timestampsMs:[30000,105000,180000,300001]}),false);
 });
 test('rejects image headers with excessive dimensions',()=>{
   const bytes=Buffer.from(jpeg.split(',')[1],'base64'); const marker=bytes.indexOf(Buffer.from([255,192])); assert.ok(marker>0); bytes.writeUInt16BE(9000,marker+5);

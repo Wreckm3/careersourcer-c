@@ -4,7 +4,7 @@ import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_M
 import { atlasFileKind, readAtlasReferenceFile } from "@/lib/atlas/mediaExtract";
 import { findYouTubeVideoIds, mismatchedYouTubeTranscript, youtubeTranscriptName } from "../../../supabase/functions/_shared/atlas/youtube";
 import { AtlasYouTubeReference } from "./AtlasYouTubeReference";
-import { ATLAS_VISUAL_ACCEPT, readAtlasVisual } from "@/lib/atlas/visualExtract";
+import { ATLAS_VISUAL_ACCEPT, atlasVisualKind, readAtlasVisual } from "@/lib/atlas/visualExtract";
 import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
 import { ScanEye } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -222,8 +222,6 @@ export function AtlasConversation({
 }: AtlasConversationProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
-  const visualInput = useRef<HTMLInputElement>(null);
   const [visual, setVisual] = useState<AtlasVisualReference | undefined>();
   const [visualError, setVisualError] = useState<string | null>(null);
   const reading = useRef(false);
@@ -243,11 +241,11 @@ export function AtlasConversation({
   };
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const selectFiles = async (incoming: File[]) => {
-    if (!attachmentsEnabled || streaming || reading.current || !incoming.length) return;
+    if (!attachmentsEnabled || streaming || reading.current || accessLocked || !incoming.length) return;
     setFileError(null);
 
     const visuals = incoming.filter(file =>
-      /\.(png|jpe?g|webp|mp4|webm)$/i.test(file.name)
+      atlasVisualKind(file) || /^(image|video)\//i.test(file.type)
     );
 
     if (visionEnabled && visuals.length) {
@@ -276,7 +274,7 @@ export function AtlasConversation({
   };
   const selectVisual = async (file: File | undefined) => {
     if (!file || !visionEnabled || streaming || reading.current || accessLocked) return;
-    reading.current = true; setFileBusy(true); setVisualError(null);
+    reading.current = true; setFileBusy(true); setVisualError(null); setFileError(null);
     try {
       const prepared = await readAtlasVisual(file);
       if (mounted.current) setVisual(prepared);
@@ -492,7 +490,7 @@ export function AtlasConversation({
               <button type="button" disabled={fileBusy || streaming} onClick={() => { setFiles(prev => prev.filter(item => item.name !== file.name)); setFileError(null); }} aria-label={`Remove ${file.name}`} className="rounded p-1 hover:bg-atlas-background focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40"><X className="h-4 w-4" /></button>
             </div>)}</div>}
             {fileError && <p role="alert" className="text-xs text-atlas-foreground">{fileError}</p>}
-            {fileBusy && <p role="status" className="text-xs text-atlas-muted">Reading files locally…</p>}
+            {fileBusy && <p role="status" className="text-xs text-atlas-muted">Preparing attachment locally…</p>}
             {!!files.length && <details className="rounded border border-atlas-border p-2 text-xs text-atlas-muted"><summary className="cursor-pointer">Review extracted text before sending</summary>{files.map(file => <div key={file.name} className="mt-2"><p>{file.name}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-atlas-foreground">{file.text}</pre></div>)}</details>}
             {!!files.length && <p className="text-xs text-atlas-muted">{files.reduce((sum, file) => sum + file.text.length, 0).toLocaleString()} / 6,000 characters. Only extracted text is sent to the AI when you send. Image OCR reads English text, not visual design; PDF, Word and Excel extraction omits images/layout. Use captions for video/audio; original media is not sent. Do not attach passwords or private keys. Replies may be saved in your usual history. Saved learning plans are not changed by file review.</p>}
           </div>}
@@ -512,14 +510,18 @@ export function AtlasConversation({
             }}
             className="flex items-end gap-2 rounded-xl border border-atlas-border bg-atlas-surface p-2 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] focus-within:border-atlas-accent/70"
           >
-            {attachmentsEnabled && <>
-              <input ref={fileInput} type="file" multiple accept={visionEnabled ? ATLAS_ATTACHMENT_ACCEPT + ',.mp4,.webm' : ATLAS_ATTACHMENT_ACCEPT} className="hidden" onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void selectFiles(picked); }} />
-              <button type="button" disabled={streaming || fileBusy || files.length >= ATLAS_ATTACHMENT_MAX_FILES} onClick={() => fileInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Attach reference files" title={visionEnabled ? "Attach files, images or videos" : "Attach documents or extract image text"}><Paperclip className="h-5 w-5" aria-hidden="true" /></button>
-            </>}
-            {visionEnabled && <>
-              <input ref={visualInput} type="file" accept={ATLAS_VISUAL_ACCEPT} className="hidden" onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectVisual(picked); }} />
-              <button type="button" disabled={streaming || fileBusy} onClick={() => visualInput.current?.click()} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40" aria-label="Upload image or video" title="Analyze image or short video clip (founder pilot)"><ScanEye className="h-5 w-5" aria-hidden="true" /></button>
-            </>}
+            {attachmentsEnabled && (
+              <label className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-within:ring-2 focus-within:ring-atlas-accent has-[:disabled]:opacity-40" title={visionEnabled ? "Attach files, images or videos" : "Attach documents or extract image text"}>
+                <Paperclip className="h-5 w-5" aria-hidden="true" />
+                <input type="file" multiple aria-label="Attach reference files" accept={visionEnabled ? ATLAS_ATTACHMENT_ACCEPT + ',' + ATLAS_VISUAL_ACCEPT : ATLAS_ATTACHMENT_ACCEPT} disabled={streaming || fileBusy || files.length >= ATLAS_ATTACHMENT_MAX_FILES} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" onChange={event => { const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void selectFiles(picked); }} />
+              </label>
+            )}
+            {visionEnabled && (
+              <label className="relative grid h-11 w-11 shrink-0 place-items-center rounded-lg text-atlas-muted hover:bg-atlas-background hover:text-atlas-accent focus-within:ring-2 focus-within:ring-atlas-accent has-[:disabled]:opacity-40" title="Select a photo or video (founder pilot)">
+                <ScanEye className="h-5 w-5" aria-hidden="true" />
+                <input type="file" aria-label="Upload image or video" accept={ATLAS_VISUAL_ACCEPT} disabled={streaming || fileBusy} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed" onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void selectVisual(picked); }} />
+              </label>
+            )}
             <textarea
               ref={textareaRef}
               value={draft}
@@ -535,7 +537,7 @@ export function AtlasConversation({
               maxLength={2000}
               disabled={streaming}
               placeholder="Ask Atlas anything..."
-              className="max-h-48 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-sm leading-6 text-atlas-foreground outline-none placeholder:text-atlas-muted disabled:cursor-not-allowed disabled:opacity-60"
+              className="max-h-48 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-sm leading-6 text-atlas-foreground outline-none placeholder:text-atlas-muted disabled:cursor-not-allowed disabled:opacity-60"
               aria-label="Ask Atlas anything"
             />
             <button
@@ -547,7 +549,7 @@ export function AtlasConversation({
               {streaming ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
             </button>
           </form>
-          <p className="px-1 pt-2 text-[11px] text-atlas-muted">Enter to send · Shift + Enter for a new line{attachmentsEnabled && " · Text, documents, image OCR or captions · 3 files / 6,000 extracted chars"}</p>
+          <p className="px-1 pt-2 text-[11px] text-atlas-muted"><span className="hidden sm:inline">Enter to send · Shift + Enter for a new line{(attachmentsEnabled || visionEnabled) && " · "}</span>{visionEnabled ? "Photos up to 25 MB · Videos up to 250 MB / 5 min" : attachmentsEnabled ? "Text, documents, image OCR or captions · 3 files / 6,000 extracted chars" : null}</p>
         </div>
       </div>
     </section>
