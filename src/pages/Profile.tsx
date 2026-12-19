@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { UsernameEditor } from "@/components/career/UsernameEditor";
+import { ProfileAvatarEditor } from "@/components/career/ProfileAvatarEditor";
 import { FounderDashboardButton } from "@/components/atlas/FounderLearnerAnalytics";
 import { motion } from "framer-motion";
 import { ArrowLeft, Trophy, Flame, CheckCircle2, LogOut, Mail, Pencil, Check, Monitor, Briefcase, Palette, Link2 } from "lucide-react";
@@ -187,6 +188,7 @@ export default function Profile() {
             <LogOut className="w-4 h-4" /> Sign out
           </button>
         </motion.div>
+        {user && <ProfileAvatarEditor key={user.id} userId={user.id} label={displayName || "You"} />}
         {user && <div className="mb-4"><UsernameEditor key={user.id} userId={user.id} /></div>}
         <motion.p className="text-muted-foreground mb-10" {...fadeUp(0.1)}>
           Track your overall growth across all branches.

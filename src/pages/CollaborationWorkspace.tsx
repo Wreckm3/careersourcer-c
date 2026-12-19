@@ -38,6 +38,8 @@ import {
 import { streamAtlasTeamRecommendation } from "@/lib/atlas/atlasTransport";
 import { CollaborationInfoPanel } from "@/components/collaboration/CollaborationInfoPanel";
 import { CollaborationChat } from "@/components/collaboration/CollaborationChat";
+import { useMemberAvatars, type AvatarMap } from "@/hooks/useMemberAvatars";
+import { MemberAvatar } from "@/components/career/MemberAvatar";
 import { sameBriefScope, type BriefScope } from "@/lib/collaboration/teamBrief";
 
 type TeamHome = Awaited<ReturnType<typeof loadTeamHome>>;
@@ -76,7 +78,7 @@ function CollaborationWorkspacePage() {
   const [groupsOpen, setGroupsOpen] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [infoOpen, setInfoOpen] = useState(() => {
-    try { return localStorage.getItem("collaboration-info-open") !== "false"; } catch { return true; }
+    try { return localStorage.getItem("collaboration-info-open") === "true"; } catch { return false; }
   });
   const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
   useEffect(() => {
@@ -200,6 +202,8 @@ function CollaborationWorkspacePage() {
   const manager = teamMembership?.role === "owner" || teamMembership?.role === "admin";
   const owner = teamMembership?.role === "owner";
   const currentUserId = user?.id ?? "";
+  const [avatarRevision, setAvatarRevision] = useState(0);
+  const avatars = useMemberAvatars(currentUserId, activeTeam ? (teamData?.members ?? []).filter(member => member.status === "active").map(member => member.user_id) : [], activeTeam?.id ?? "", avatarRevision);
   const [handleData, setHandleData] = useState<{ scope: string; names: Record<string, string> }>({ scope: "", names: {} });
   const handleScope = `${currentUserId}:${teamId}`;
   useEffect(() => {
@@ -386,7 +390,7 @@ function CollaborationWorkspacePage() {
                     <div className="space-y-2">
                       {teamData?.members.map((member) => (
                         <div key={member.user_id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/30 px-3 py-2 text-sm">
-                          <span>{memberLabel(member.user_id)} <span className="capitalize text-muted-foreground">· {member.role}</span></span>
+                          <span className="flex min-w-0 items-center gap-2"><MemberAvatar label={memberLabel(member.user_id)} src={avatars[member.user_id]} size="sm" /><span>{memberLabel(member.user_id)} <span className="capitalize text-muted-foreground">· {member.role}</span></span></span>
                           {member.user_id !== currentUserId && (
                             <div className="flex items-center gap-2">
                               {owner && member.role !== "owner" && <select aria-label={`Role for ${memberLabel(member.user_id)}`} className="rounded-md border border-border bg-background px-2 py-1 text-xs" value={member.role} onChange={(event) => void changeRole(member, event.target.value as "admin" | "member")}>
@@ -410,7 +414,7 @@ function CollaborationWorkspacePage() {
   return (
     <main className="dark h-[100dvh] overflow-hidden bg-background text-foreground">
       <div className="mx-auto flex h-full min-h-0 max-w-[1800px] flex-col">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-6">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-3 py-1.5 sm:px-5">
           <div className="flex items-center gap-3">
             <Link to="/pool" aria-label="Back to Collaboration Pool" title="Back to Collaboration Pool" className="grid h-9 w-9 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><ArrowLeft className="h-5 w-5" /></Link>
             <h1 className="text-base font-semibold tracking-tight sm:text-lg">Collaboration</h1>
@@ -422,7 +426,7 @@ function CollaborationWorkspacePage() {
           </div>
         </header>
 
-        <div className={`grid min-h-0 flex-1 lg:grid-rows-[minmax(0,1fr)] motion-safe:transition-[grid-template-columns] motion-safe:duration-200 ${leftCollapsed ? (infoOpen && activeTeam ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "lg:grid-cols-[minmax(0,1fr)]") : (infoOpen && activeTeam ? "lg:grid-cols-[280px_minmax(0,1fr)_320px]" : "lg:grid-cols-[280px_minmax(0,1fr)]")}`}>
+        <div className={`grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)] motion-safe:transition-[grid-template-columns] motion-safe:duration-200 ${leftCollapsed ? (infoOpen && activeTeam ? "lg:grid-cols-[minmax(0,1fr)_320px]" : "lg:grid-cols-[minmax(0,1fr)]") : (infoOpen && activeTeam ? "lg:grid-cols-[280px_minmax(0,1fr)_320px]" : "lg:grid-cols-[280px_minmax(0,1fr)]")}`}>
           {groupsOpen && <button type="button" aria-label="Close workspaces" onClick={() => setGroupsOpen(false)} className="fixed inset-0 z-40 bg-black/60 lg:hidden" />}
           <aside aria-label="Workspaces" className={`${groupsOpen ? "fixed inset-y-0 left-0 z-50 block w-[min(90vw,320px)] shadow-xl" : "hidden"} min-w-0 overflow-y-auto border-r border-border bg-background p-3 ${leftCollapsed ? "lg:hidden" : "lg:static lg:block lg:w-auto lg:shadow-none"}`}>
             <div className="mb-3 flex items-center justify-between px-3"><h2 className="font-semibold">My Workspaces</h2><button type="button" onClick={() => setGroupsOpen(false)} aria-label="Close workspaces" className="rounded-lg p-2 text-muted-foreground hover:bg-muted lg:hidden"><X className="h-4 w-4" /></button><button type="button" onClick={() => setLeftCollapsed(true)} aria-label="Collapse workspaces" className="hidden rounded-lg p-2 text-muted-foreground hover:bg-muted lg:block"><PanelLeft className="h-4 w-4" /></button></div>
@@ -445,8 +449,9 @@ function CollaborationWorkspacePage() {
 
 
             <UsernameEditor key={user.id} userId={user.id} onSaved={() => setRevision(value => value + 1)} />
+            <Link to="/profile#profile-picture" className="mt-2 flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"><MemberAvatar label={memberLabel(user.id)} src={avatars[user.id]} size="sm" /> Edit profile picture</Link>
             <details className="my-2 px-3 py-2">
-              <summary className="cursor-pointer rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">+ Create group / workspace</summary>
+              <summary className="cursor-pointer rounded-lg border border-primary/30 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary/10">+ New workspace</summary>
               <div className="mt-3">
               <form onSubmit={submitForm(async () => {
                 const id = await createTeam(teamName, teamDiscoverable);
@@ -500,10 +505,10 @@ function CollaborationWorkspacePage() {
                     <div>
                       <h2 className="text-sm font-semibold">Projects</h2>
                     </div>
-                    <select className={`${fieldClass} max-w-xs`} aria-label="Select team project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+                    {!project ? <select className={`${fieldClass} max-w-xs`} aria-label="Select team project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
                       <option value="">Select a project</option>
                       {teamData?.projects.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}
-                    </select>
+                    </select> : <p className="truncate text-sm text-muted-foreground">{project.name}</p>}
                   </div>
                   {manager && <details className="rounded-lg border border-border/70 p-2" open={!teamData?.projects.length || undefined}>
                     <summary className="cursor-pointer text-sm font-semibold">+ New project</summary>
@@ -538,12 +543,11 @@ function CollaborationWorkspacePage() {
               </section>
             ) : (
               <>
-                {manager && teamData?.team.id === teamId && teamMembership.user_id === currentUserId && (
+                {manager && teamData?.team.id === teamId && teamMembership.user_id === currentUserId && !!teamData.joinRequests.length && (
                   <section aria-label="Pending group join requests" className="shrink-0 border-b border-border bg-background px-4 py-3 sm:px-6">
-                    <details open>
+                    <details>
                       <summary className="cursor-pointer text-sm font-semibold">Join requests ({teamData.joinRequests.length})</summary>
                       <button type="button" disabled={busy} onClick={() => setRevision(value => value + 1)} className="mt-2 text-xs font-semibold text-primary">Refresh requests</button>
-                      {!teamData.joinRequests.length && <p className="mt-2 text-xs text-muted-foreground">No pending requests.</p>}
                       <div className="mt-3 max-h-64 space-y-2 overflow-y-auto">
                         {teamData.joinRequests.map((request, index) => (
                           <div key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3 text-sm">
@@ -569,6 +573,7 @@ function CollaborationWorkspacePage() {
                       onSelectProject={setProjectId}
                       teamMembers={teamData?.members ?? []}
                       handles={handles}
+                      avatars={avatars}
                       manager={manager}
                       owner={owner}
                       userId={currentUserId}
@@ -578,7 +583,7 @@ function CollaborationWorkspacePage() {
                       atlasAnswer={atlasAnswer && sameBriefScope(atlasAnswer.scope, currentScope) ? atlasAnswer.text : ""}
                       atlasLoading={atlasLoading}
                       onAtlasRecommendation={atlasRecommendation}
-                      onRefresh={() => setRevision((value) => value + 1)}
+                      onRefresh={() => { setRevision(value => value + 1); setAvatarRevision(value => value + 1); }}
                       onAction={runAction}
                       onSendMessage={(body) => sendProjectMessage(project.id, body)}
                       onCreateTask={(input) => createProjectTask({ projectId: project.id, ...input })}
@@ -630,8 +635,8 @@ function CollaborationWorkspacePage() {
             )}
           </div>
           {activeTeam && teamData && <>
-            {infoOpen && <aside aria-label="Group information" className="hidden min-h-0 border-l border-border lg:block"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} onClose={() => setInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside>}
-            {mobileInfoOpen && <div className="fixed inset-0 z-50 lg:hidden"><button type="button" aria-label="Close group information" className="absolute inset-0 bg-black/60" onClick={() => setMobileInfoOpen(false)} /><aside role="dialog" aria-modal="true" aria-label="Group information" className="absolute inset-y-0 right-0 w-[min(90vw,360px)] shadow-xl"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} onClose={() => setMobileInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside></div>}
+            {infoOpen && <aside aria-label="Group information" className="hidden min-h-0 border-l border-border lg:block"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} avatars={avatars} onClose={() => setInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside>}
+            {mobileInfoOpen && <div className="fixed inset-0 z-50 lg:hidden"><button type="button" aria-label="Close group information" className="absolute inset-0 bg-black/60" onClick={() => setMobileInfoOpen(false)} /><aside role="dialog" aria-modal="true" aria-label="Group information" className="absolute inset-y-0 right-0 w-[min(90vw,360px)] shadow-xl"><CollaborationInfoPanel team={activeTeam} project={project} members={teamData.members} tasks={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.tasks : []} resources={projectData && sameBriefScope(projectData.scope, currentScope) ? projectData.resources : []} memberLabel={memberLabel} avatars={avatars} onClose={() => setMobileInfoOpen(false)} onOpenAttachment={openAttachment} management={groupManagement} /></aside></div>}
           </>}
         </div>
       </div>
@@ -645,6 +650,7 @@ function CollaborationWorkspacePage() {
     onSelectProject: (id: string) => void;
     teamMembers: TeamMember[];
     handles: Record<string, string>;
+    avatars: AvatarMap;
     manager: boolean;
     owner: boolean;
     userId: string;
@@ -677,6 +683,8 @@ function CollaborationWorkspacePage() {
       return index >= 0 ? `Member ${index + 1}` : "Former member";
     };
     const [view, setView] = useState<"chat" | "tasks" | "files" | "updates">("chat");
+    const completedTasks = props.data.tasks.filter(item => item.status === "completed").length;
+    const taskProgress = props.data.tasks.length ? Math.round(100 * completedTasks / props.data.tasks.length) : 0;
     const [task, setTask] = useState<{ title: string; description: string; assigneeId: string; dueDate: string; priority: TeamProjectTaskPriority }>({ title: "", description: "", assigneeId: "", dueDate: "", priority: "normal" });
     const [milestone, setMilestone] = useState({ title: "", description: "", dueDate: "" });
     const [link, setLink] = useState({ title: "", description: "", url: "" });
@@ -690,15 +698,14 @@ function CollaborationWorkspacePage() {
       };
 
     return (
-      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${view === "chat" ? "" : "gap-3"}`}>
-        <div className="shrink-0 border-b border-border px-4 py-3 sm:px-6">
+      <div className={`flex min-h-0 min-w-0 flex-1 flex-col ${view === "chat" ? "" : "gap-3 overflow-y-auto pb-4"}`}>
+        <div className="shrink-0 border-b border-border px-3 py-2 sm:px-5">
           <div className="flex items-center gap-3">
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Users className="h-5 w-5" /></span>
+            <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary sm:grid"><Users className="h-4 w-4" /></span>
             <div className="min-w-0 flex-1">
-              <h3 className="truncate text-base font-semibold">{props.teamName}</h3>
-              <p className="text-xs text-muted-foreground">{props.teamMembers.length} members · Project workspace</p>
+              <select aria-label="Select project" value={props.project.id} onChange={event => props.onSelectProject(event.target.value)} className="max-w-full truncate rounded-md border border-transparent bg-card py-1 pr-2 text-base font-semibold text-foreground hover:border-border focus:border-primary">{props.projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+              <p className="truncate text-xs text-muted-foreground">{props.teamName} · {props.teamMembers.length} members</p>
             </div>
-            <select aria-label="Select project" value={props.project.id} onChange={event => props.onSelectProject(event.target.value)} className="max-w-[38%] rounded-lg border border-border bg-background px-2 py-2 text-xs text-foreground">{props.projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
             <span className="hidden rounded-md bg-muted px-2 py-1 text-xs capitalize text-muted-foreground sm:inline">{props.project.status.replace("_", " ")}</span>
             <button type="button" onClick={props.onRefresh} disabled={props.busy} className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Refresh messages" title="Refresh messages"><RefreshCw className="h-4 w-4" /></button>
           </div>
@@ -717,18 +724,17 @@ function CollaborationWorkspacePage() {
           </select>}
           </details>
         </div>
-        <nav aria-label="Project workspace" className="flex shrink-0 gap-5 overflow-x-auto border-b border-border px-4 sm:px-6">
+        <nav aria-label="Project workspace" className="flex shrink-0 gap-3 overflow-x-auto border-b border-border px-3 sm:gap-5 sm:px-5">
           {(["chat", "tasks", "files", "updates"] as const).map((tab) => (
-            <button key={tab} type="button" aria-pressed={view === tab} onClick={() => setView(tab)} className={`flex shrink-0 items-center gap-2 border-b-2 px-1 py-3 text-sm font-medium capitalize transition-colors ${view === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+            <button key={tab} type="button" aria-pressed={view === tab} onClick={() => setView(tab)} className={`flex shrink-0 items-center gap-1.5 border-b-2 px-1 py-2 text-sm font-medium capitalize transition-colors ${view === tab ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
               {tab === "chat" ? <MessageSquare className="h-4 w-4" /> : tab === "tasks" ? <ListTodo className="h-4 w-4" /> : <FolderOpen className="h-4 w-4" />}
-              {tab}
+              {tab === "updates" ? "Milestones" : tab}
             </button>
           ))}
         </nav>
-        {view === "chat" && props.data.milestones[0] && <div className="mx-4 mt-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:mx-6"><p className="text-xs font-medium text-primary">Project milestone</p><p className="mt-1 text-sm font-semibold">{props.data.milestones[0].title}</p><p className="mt-1 text-xs text-muted-foreground">{props.data.milestones[0].description} {props.data.milestones[0].due_at && `· Target ${new Date(props.data.milestones[0].due_at).toLocaleDateString()}`}</p></div>}
 
         <section hidden={view !== "tasks"} className="shrink-0 px-4 sm:px-6">
-          <h3 className="mb-3 font-semibold">Tasks</h3>
+          <div className="mb-3 rounded-xl border border-border p-3"><div className="mb-2 flex items-center justify-between gap-2"><h3 className="font-semibold">Tasks</h3><span className="text-xs text-muted-foreground">{completedTasks} of {props.data.tasks.length} loaded tasks completed · {taskProgress}%</span></div><div role="progressbar" aria-label="Loaded tasks completed" aria-valuemin={0} aria-valuemax={100} aria-valuenow={taskProgress} className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${taskProgress}%` }} /></div></div>
           {props.manager && <details className="mb-3 rounded-lg border border-border p-3">
             <summary className="cursor-pointer text-sm font-semibold">+ Add task</summary>
             <form onSubmit={handleActionForm(() => props.onCreateTask({
@@ -763,7 +769,7 @@ function CollaborationWorkspacePage() {
                     <div>
                       <h4 className="font-semibold">{item.title}</h4>
                       <p className="mt-1 text-sm text-muted-foreground">{item.description || "No task details."}</p>
-                      <p className="mt-2 text-xs text-muted-foreground">Assigned to {item.assignee_id ? label(item.assignee_id) : "no one"} · {item.priority} priority{item.due_at ? ` · Due ${new Date(item.due_at).toLocaleDateString()}` : ""}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">{item.assignee_id && <MemberAvatar label={label(item.assignee_id)} src={props.avatars[item.assignee_id]} size="sm" />}<span>{item.assignee_id ? label(item.assignee_id) : "Unassigned"} · {item.priority} priority{item.due_at ? ` · Due ${new Date(item.due_at).toLocaleDateString()}` : ""}</span></div>
                     </div>
                     <select className="rounded-lg border border-border bg-background px-2 py-1 text-xs" value={item.status} disabled={props.busy || (!props.manager && !isAssigned)} aria-label={`Status for ${item.title}`} onChange={(event) => void props.onAction(() => props.onSetTaskStatus(item.id, event.target.value as TeamProjectTask["status"]), "Task updated")}>
                       {["todo", "in_progress", "blocked", "completed"].map((status) => <option value={status} key={status}>{status.replace("_", " ")}</option>)}
@@ -805,8 +811,8 @@ function CollaborationWorkspacePage() {
           {!!props.atlasAnswer && <div className="mt-3 whitespace-pre-wrap rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm">{props.atlasAnswer}</div>}
         </section>
 
-        <section hidden={view !== "tasks"} className="shrink-0 px-4 sm:px-6">
-          <details className="rounded-xl border border-border p-3">
+        <section hidden={view !== "updates"} className="shrink-0 px-4 sm:px-6">
+          <details open className="rounded-xl border border-border p-3">
             <summary className="mb-3 cursor-pointer font-semibold">Milestones ({props.data.milestones.length})</summary>
           {props.manager && <form onSubmit={handleActionForm(() => props.onCreateMilestone({
             title: milestone.title,
@@ -923,7 +929,7 @@ function CollaborationWorkspacePage() {
           </div>
         </section>
 
-        <CollaborationChat atlasEnabledAt={props.project.atlas_enabled_at} atlasOwner={props.owner} active={view === "chat"} projectName={props.project.name} data={props.data} userId={props.userId} label={label} busy={props.busy} onOpenFiles={() => setView("files")} onSendMessage={props.onSendMessage} onAction={props.onAction} />
+        <CollaborationChat atlasEnabledAt={props.project.atlas_enabled_at} atlasOwner={props.owner} active={view === "chat"} projectName={props.project.name} data={props.data} userId={props.userId} label={label} avatars={props.avatars} busy={props.busy} onOpenFiles={() => setView("files")} onSendMessage={props.onSendMessage} onAction={props.onAction} />
 
         <section hidden={view !== "updates"} className="shrink-0 px-4 sm:px-6">
           <details className="rounded-xl border border-border p-3">

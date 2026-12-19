@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { MemberAvatar } from "@/components/career/MemberAvatar";
+import type { AvatarMap } from "@/hooks/useMemberAvatars";
 import { CheckSquare, ChevronRight, FileText, Link as LinkIcon, Users } from "lucide-react";
 import type { CollaborationTeam, TeamMember, TeamProject, TeamProjectResource, TeamProjectTask } from "@/lib/collaboration/workspaces";
 
@@ -9,13 +11,14 @@ type Props = {
   tasks: TeamProjectTask[];
   resources: TeamProjectResource[];
   memberLabel: (id: string) => string;
+  avatars?: AvatarMap;
   onClose: () => void;
   onOpenAttachment: (resource: TeamProjectResource) => void;
   management?: ReactNode;
 };
 
 /** All data is supplied by the currently authorized workspace scope. */
-export function CollaborationInfoPanel({ team, project, members, tasks, resources, memberLabel, onClose, onOpenAttachment, management }: Props) {
+export function CollaborationInfoPanel({ team, project, members, tasks, resources, memberLabel, avatars = {}, onClose, onOpenAttachment, management }: Props) {
   const completed = tasks.filter(task => task.status === "completed").length;
   const progress = tasks.length ? Math.round(completed / tasks.length * 100) : 0;
   return <div className="flex h-full min-h-0 flex-col bg-card text-foreground">
@@ -33,7 +36,7 @@ export function CollaborationInfoPanel({ team, project, members, tasks, resource
       </section>
       <section className="border-b border-border py-4">
         <h3 className="flex items-center gap-2 text-sm font-semibold"><Users className="h-4 w-4" /> Members ({members.length})</h3>
-        <div className="mt-3 space-y-2">{members.map(member => <div key={member.user_id} className="flex items-center gap-2 text-sm"><span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-muted text-xs">{memberLabel(member.user_id).replace(/^@/, "").slice(0, 2).toUpperCase()}</span><span className="min-w-0 truncate">{memberLabel(member.user_id)}</span><span className="ml-auto text-xs capitalize text-muted-foreground">{member.role}</span></div>)}</div>
+        <div className="mt-3 space-y-2">{members.map(member => <div key={member.user_id} className="flex items-center gap-2 text-sm"><MemberAvatar label={memberLabel(member.user_id)} src={avatars[member.user_id]} size="sm" /><span className="min-w-0 truncate">{memberLabel(member.user_id)}</span><span className="ml-auto text-xs capitalize text-muted-foreground">{member.role}</span></div>)}</div>
         {management}
       </section>
       {project && <>
