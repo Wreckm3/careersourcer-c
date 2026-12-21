@@ -4,6 +4,7 @@ import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_M
 import { atlasFileKind, readAtlasReferenceFile } from "@/lib/atlas/mediaExtract";
 import { findYouTubeVideoIds, mismatchedYouTubeTranscript, youtubeTranscriptName } from "../../../supabase/functions/_shared/atlas/youtube";
 import { AtlasYouTubeReference } from "./AtlasYouTubeReference";
+import { fetchAtlasDirectVideo, findDirectVideoLinks } from "@/lib/atlas/directVideoLink";
 import { ATLAS_VISUAL_ACCEPT, atlasVisualKind, readAtlasVisual } from "@/lib/atlas/visualExtract";
 import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
 import { ScanEye } from "lucide-react";
@@ -228,6 +229,8 @@ export function AtlasConversation({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [visual, setVisual] = useState<AtlasVisualReference | undefined>();
   const [visualError, setVisualError] = useState<string | null>(null);
+  const [visualSource, setVisualSource] = useState<string | undefined>();
+  const linkImport = useRef<AbortController | null>(null);
   const reading = useRef(false);
   const mounted = useRef(false);
   const [files, setFiles] = useState<AtlasTextAttachment[]>([]);
@@ -235,6 +238,8 @@ export function AtlasConversation({
   const [fileError, setFileError] = useState<string | null>(null);
   const youtubeIds = attachmentsEnabled ? findYouTubeVideoIds(draft) : [];
   const youtubeMismatch = attachmentsEnabled && mismatchedYouTubeTranscript(youtubeIds, files);
+  const directVideoLinks = visionEnabled ? findDirectVideoLinks(draft) : [];
+  const directVideoMismatch = Boolean(visionEnabled && visual && visualSource && (directVideoLinks.length !== 1 || directVideoLinks[0] !== visualSource));
   const attachTranscript = (attachment: AtlasTextAttachment) => {
     if (!attachmentsEnabled || streaming || reading.current || accessLocked) return false;
     const next = [...files, attachment];
@@ -243,7 +248,7 @@ export function AtlasConversation({
     setFileError(null);
     return true;
   };
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; linkImport.current?.abort(); }; }, []);
   const selectFiles = async (incoming: File[]) => {
     if (!attachmentsEnabled || streaming || reading.current || accessLocked || !incoming.length) return;
     setFileError(null);
@@ -281,9 +286,29 @@ export function AtlasConversation({
     reading.current = true; setFileBusy(true); setVisualError(null); setFileError(null);
     try {
       const prepared = await readAtlasVisual(file);
-      if (mounted.current) setVisual(prepared);
+      if (mounted.current) { setVisual(prepared); setVisualSource(undefined); }
     } catch (caught) { if (mounted.current) setVisualError(caught instanceof Error ? caught.message : "Could not prepare visual reference."); }
     finally { reading.current = false; if (mounted.current) setFileBusy(false); }
+  };
+  const importDirectVideo = async (url: string) => {
+    if (!visionEnabled || streaming || accessChecking || reading.current || accessLocked || directVideoLinks.length !== 1 || directVideoLinks[0] !== url) return;
+    const controller = new AbortController();
+    linkImport.current = controller;
+    reading.current = true; setFileBusy(true); setVisualError(null); setFileError(null);
+    try {
+      const file = await fetchAtlasDirectVideo(url, controller.signal);
+      if (controller.signal.aborted || !mounted.current) return;
+      const prepared = await readAtlasVisual(file);
+      if (!controller.signal.aborted && mounted.current) { setVisual(prepared); setVisualSource(url); }
+    } catch (caught) {
+      if (mounted.current && !controller.signal.aborted) setVisualError(caught instanceof Error ? caught.message : "Could not import linked video.");
+    } finally {
+      if (linkImport.current === controller) {
+        linkImport.current = null;
+        reading.current = false;
+        if (mounted.current) setFileBusy(false);
+      }
+    }
   };
   const lastComposerFocusKey = useRef(composerFocusKey);
   const renderedMessageKeys = useRef(new Set<string>());
@@ -341,7 +366,7 @@ export function AtlasConversation({
 
   const submit = () => {
     if (accessChecking) return; // Retain the locally selected file until the same account is verified again.
-    if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch) return;
+    if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch || directVideoMismatch) return;
     const accepted = onSubmit(
       attachmentsEnabled && files.length ? files : undefined,
       visionEnabled ? visual : undefined
@@ -354,6 +379,7 @@ export function AtlasConversation({
       return;
     }
     setVisual(undefined);
+    setVisualSource(undefined);
     setVisualError(null);
     setFiles([]);
     setFileError(null);
@@ -502,9 +528,17 @@ export function AtlasConversation({
             {!!files.length && <p className="text-xs text-atlas-muted">{files.reduce((sum, file) => sum + file.text.length, 0).toLocaleString()} / 6,000 characters. Only extracted text is sent to the AI when you send. Image OCR reads English text, not visual design; PDF, Word and Excel extraction omits images/layout. Use captions for video/audio; original media is not sent. Do not attach passwords or private keys. Replies may be saved in your usual history. Saved learning plans are not changed by file review.</p>}
           </div>}
           {visionEnabled && <div className="mb-2 space-y-2 text-xs text-atlas-muted">
+            {directVideoLinks.length === 1 && visualSource !== directVideoLinks[0] && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-2.5">
+              <p className="font-medium text-atlas-foreground">Direct video file detected</p>
+              <p className="mt-1 leading-5">Atlas cannot inspect the link until you load samples. Load four timestamped visual samples from an MP4 or WebM up to 25 MB and 5 minutes. Your browser contacts the file host and uses your data. Only load media you own or have permission to analyze. No audio or continuous motion is analyzed.</p>
+              <button type="button" disabled={streaming || fileBusy || accessChecking || accessLocked} onClick={() => void importDirectVideo(directVideoLinks[0])} className="mt-2 rounded-md bg-atlas-accent px-3 py-1.5 font-medium text-atlas-button-foreground disabled:opacity-40">Load visual samples</button>
+            </div>}
+            {directVideoLinks.length > 1 && <p role="status">Use one direct video file link per message.</p>}
+            {fileBusy && linkImport.current && <div className="flex items-center gap-2" role="status"><span>Importing linked video…</span><button type="button" onClick={() => linkImport.current?.abort()} className="font-medium text-atlas-accent">Cancel import</button></div>}
+            {directVideoMismatch && <p role="alert" className="text-atlas-foreground">The loaded visual samples belong to a different link. Remove the preview or restore the original link before sending.</p>}
             {visualError && <p role="alert">{visualError}</p>}
             {visual && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-3">
-              <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? "Video frame preview · 4 sampled stills" : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualError(null); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
+              <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? (visualSource ? "Linked video preview · 4 sampled stills" : "Video frame preview · 4 sampled stills") : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualSource(undefined); setVisualError(null); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
               <img src={visual.dataUrl} alt={visual.kind === "video" ? "Four sampled video frames with approximate times" : "Selected visual reference"} className="mt-2 max-h-48 max-w-full rounded object-contain" />
               <p className="mt-2 leading-5">Review before sending. Only this compressed preview is sent to Atlas and OpenAI on send. Video audio and intervening motion are unavailable. Normal metered credits apply. Only share authorized work; avoid identifiable photos of minors, personal data, identification documents, passwords and confidential material.</p>
             </div>}
@@ -549,14 +583,14 @@ export function AtlasConversation({
             />
             <button
               type="submit"
-              disabled={accessChecking || streaming || fileBusy || youtubeMismatch || (!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual))}
+              disabled={accessChecking || streaming || fileBusy || youtubeMismatch || directVideoMismatch || (!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual))}
               className="atlas-send-button grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-atlas-accent text-atlas-button-foreground disabled:cursor-not-allowed disabled:opacity-35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent focus-visible:ring-offset-2 focus-visible:ring-offset-atlas-surface"
               aria-label={streaming ? "Atlas is responding" : "Send message"}
             >
               {streaming ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
             </button>
           </form>
-          <p className="px-1 pt-2 text-[11px] text-atlas-muted"><span className="hidden sm:inline">Enter to send · Shift + Enter for a new line{(attachmentsEnabled || visionEnabled) && " · "}</span>{visionEnabled ? "Photos up to 25 MB · Videos up to 250 MB / 5 min" : attachmentsEnabled ? "Text, documents, image OCR or captions · 3 files / 6,000 extracted chars" : null}</p>
+          <p className="px-1 pt-2 text-[11px] text-atlas-muted"><span className="hidden sm:inline">Enter to send · Shift + Enter for a new line{(attachmentsEnabled || visionEnabled) && " · "}</span>{visionEnabled ? "Photos up to 25 MB · Local videos up to 250 MB / 5 min · Direct MP4/WebM links up to 25 MB" : attachmentsEnabled ? "Text, documents, image OCR or captions · 3 files / 6,000 extracted chars" : null}</p>
         </div>
       </div>
     </section>
