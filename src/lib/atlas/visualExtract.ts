@@ -1,4 +1,4 @@
-import { ATLAS_VISION_MAX_DATA_URL, ATLAS_VISION_MAX_DIMENSION, ATLAS_VISION_MAX_SECONDS, validateAtlasVisual, type AtlasVisualReference } from '../../../supabase/functions/_shared/atlas/vision';
+import { ATLAS_VISION_MAX_DATA_URL, ATLAS_VISION_MAX_DIMENSION, ATLAS_VISION_MAX_SECONDS, ATLAS_VISION_VIDEO_SAMPLE_COUNTS, validateAtlasVisual, type AtlasVisualReference } from '../../../supabase/functions/_shared/atlas/vision';
 
 export const ATLAS_VISUAL_ACCEPT = 'image/*,video/*,.png,.jpg,.jpeg,.webp,.heic,.heif,.avif,.gif,.mp4,.webm,.mov,.m4v,.3gp';
 export const ATLAS_VISUAL_IMAGE_MAX_BYTES = 25 * 1024 * 1024;
@@ -95,7 +95,7 @@ async function image(file: File): Promise<AtlasVisualReference> {
   } finally { decoded.release(); }
 }
 
-function waitForVideo(video: HTMLVideoElement, events: string[], ready: () => boolean, start: () => void): Promise<void> {
+function waitForVideo(video: HTMLVideoElement, events: string[], ready: () => boolean, start: () => void, timeoutMs = 20000): Promise<void> {
   return new Promise((resolve, reject) => {
     const clear = () => {
       clearTimeout(timer);
@@ -107,11 +107,35 @@ function waitForVideo(video: HTMLVideoElement, events: string[], ready: () => bo
       clear();
       reject(new Error('This browser could not load or seek the video. Try exporting it as MP4 (H.264) or WebM, or choose a smaller clip.'));
     };
-    const timer = setTimeout(fail, 20000);
+    const timer = setTimeout(fail, timeoutMs);
     events.forEach(event => video.addEventListener(event, check));
     video.addEventListener('error', fail, { once: true });
     try { start(); check(); } catch { fail(); }
   });
+}
+
+/** Duration-adaptive coverage, not scene detection. Keep one JPEG and a fixed canvas ceiling. */
+export function planAtlasVideoSamples(duration: number) {
+  if (!Number.isFinite(duration) || duration < 1 || duration > ATLAS_VISION_MAX_SECONDS) {
+    throw new Error('Choose a video between 1 second and 5 minutes.');
+  }
+  const count = duration <= 15 ? ATLAS_VISION_VIDEO_SAMPLE_COUNTS[0]
+    : duration <= 60 ? ATLAS_VISION_VIDEO_SAMPLE_COUNTS[1] : ATLAS_VISION_VIDEO_SAMPLE_COUNTS[2];
+  const rows = count / 2;
+  const tileWidth = 640;
+  const labelHeight = 28;
+  const tileHeight = Math.min(388, Math.floor(1280 / rows));
+  const fractions = count === 4 ? [0.10, 0.35, 0.60, 0.85]
+    : Array.from({ length: count }, (_, i) => 0.05 + 0.90 * i / (count - 1));
+  return {
+    timesSeconds: fractions.map(fraction => duration * fraction),
+    columns: 2,
+    tileWidth,
+    tileHeight,
+    imageHeight: tileHeight - labelHeight,
+    width: 2 * tileWidth,
+    height: rows * tileHeight,
+  };
 }
 
 async function videoSheet(file: File): Promise<AtlasVisualReference> {
@@ -123,34 +147,38 @@ async function videoSheet(file: File): Promise<AtlasVisualReference> {
   Object.assign(video.style, { position: 'fixed', left: '-10000px', top: '0', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
   video.setAttribute('aria-hidden', 'true');
   const url = URL.createObjectURL(file);
-  const { canvas, ctx } = canvas2d(1280, 776);
+  let canvas: HTMLCanvasElement | undefined;
+  const deadline = Date.now() + 45000;
   try {
     document.body.appendChild(video);
     await waitForVideo(video, ['loadedmetadata', 'loadeddata'], () => video.readyState >= 1, () => { video.src = url; video.load(); });
-    if (!Number.isFinite(video.duration) || video.duration < 1 || video.duration > ATLAS_VISION_MAX_SECONDS) {
-      throw new Error('Choose a video between 1 second and 5 minutes.');
-    }
+    const plan = planAtlasVideoSamples(video.duration);
     if (!video.videoWidth || !video.videoHeight || video.videoWidth * video.videoHeight > MAX_VIDEO_PIXELS) {
       throw new Error('Choose a video below 16 megapixels per frame (4K is supported).');
     }
+    const sheet = canvas2d(plan.width, plan.height);
+    canvas = sheet.canvas;
+    const { ctx } = sheet;
     const timestampsMs: number[] = [];
-    for (const [i, fraction] of [0.10, 0.35, 0.60, 0.85].entries()) {
-      const time = video.duration * fraction;
-      await waitForVideo(video, ['seeked', 'loadeddata', 'canplay'], () => !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.1, () => { video.currentTime = time; });
+    for (const [i, time] of plan.timesSeconds.entries()) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw new Error('Video sampling timed out. Try a shorter clip.');
+      await waitForVideo(video, ['seeked', 'loadeddata', 'canplay'], () => !video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.1, () => { video.currentTime = time; }, Math.min(20000, remaining));
       const ms = Math.round(video.currentTime * 1000);
+      if (timestampsMs.length && ms <= timestampsMs[timestampsMs.length - 1]) throw new Error('Could not read distinct video frames. Try exporting a shorter clip.');
       timestampsMs.push(ms);
-      const x = (i % 2) * 640, y = Math.floor(i / 2) * 388;
-      const scale = Math.min(640 / video.videoWidth, 360 / video.videoHeight);
+      const x = (i % plan.columns) * plan.tileWidth, y = Math.floor(i / plan.columns) * plan.tileHeight;
+      const scale = Math.min(plan.tileWidth / video.videoWidth, plan.imageHeight / video.videoHeight);
       const w = video.videoWidth * scale, h = video.videoHeight * scale;
-      ctx.fillStyle = '#101014'; ctx.fillRect(x, y, 640, 388);
-      ctx.drawImage(video, x + (640 - w) / 2, y + (360 - h) / 2, w, h);
+      ctx.fillStyle = '#101014'; ctx.fillRect(x, y, plan.tileWidth, plan.tileHeight);
+      ctx.drawImage(video, x + (plan.tileWidth - w) / 2, y + (plan.imageHeight - h) / 2, w, h);
       ctx.fillStyle = '#fff'; ctx.font = '16px sans-serif';
-      ctx.fillText(`Frame ${i+1} | approx. ${(ms/1000).toFixed(2)} s`, x + 10, y + 380);
+      ctx.fillText(`Frame ${i+1} | approx. ${(ms/1000).toFixed(2)} s`, x + 10, y + plan.tileHeight - 8);
     }
-    return checked({ kind: 'video', dataUrl: jpeg(canvas), timestampsMs });
+    return checked({ kind: 'video', dataUrl: jpeg(sheet.canvas), timestampsMs });
   } finally {
     video.pause(); video.removeAttribute('src'); video.load(); video.remove();
-    URL.revokeObjectURL(url); canvas.width = 0; canvas.height = 0;
+    URL.revokeObjectURL(url); if (canvas) { canvas.width = 0; canvas.height = 0; }
   }
 }
 

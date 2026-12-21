@@ -31,14 +31,14 @@ test('uses a single, native, directly tappable visual file input',()=>{
   assert.doesNotMatch(component,/visualInput\.current\?\.click\(\)/);
   assert.match(component,/atlasVisualKind\(file\)/);
 });
-test('accepts one bounded JPEG or a four-frame sheet with ordered timestamps',()=>{
+test('accepts one bounded JPEG or legacy four-frame sheet with ordered timestamps',()=>{
   assert.ok(boundedJpegDataUrl(jpeg)); assert.ok(validateAtlasVisual(image)); assert.ok(validateAtlasVisual(video));
 });
 test('rejects external URLs, malformed data, extra fields, invalid kind, timestamps and oversize',()=>{
   for(const dataUrl of ['https://example.com/a.jpg','data:image/png;base64,AAAA','data:image/jpeg;base64,AAAA',jpeg.slice(0,-8),jpeg+'A'.repeat(240000)]) assert.equal(validateAtlasVisual({...image,dataUrl}),false);
   for(const ref of [{...image,extra:1},{...image,kind:'audio'},{...image,timestampsMs:[1]},{...video,timestampsMs:[0,0,2,3]},{...video,timestampsMs:[0,1,2,300001]},{...video,timestampsMs:[1,2,3]},{...video,timestampsMs:[0,1,2,2.5]}]) assert.equal(validateAtlasVisual(ref),false);
 });
-test('accepts timestamps from a five-minute clip while retaining the four-frame bound',()=>{
+test('accepts timestamps from a five-minute clip while retaining the bounded sample counts',()=>{
   assert.ok(validateAtlasVisual({...video,timestampsMs:[30000,105000,180000,255000]}));
   assert.equal(validateAtlasVisual({...video,timestampsMs:[30000,105000,180000,300001]}),false);
 });
@@ -85,7 +85,17 @@ test('the Atlas request field accepts longer video samples without widening its 
   }
 
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, timestampsMs: [30000, 105000, 180000, 300001] }).success, false);
-  assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, timestampsMs: [1, 2, 3, 4, 5] }).success, false);
+  for (const count of [6, 8]) {
+    const reference = { ...video, timestampsMs: Array.from({ length: count }, (_, i) => i * 20000) };
+    assert.ok(AtlasVisualReferenceRequest.safeParse(reference).success);
+    assert.ok(validateAtlasVisual(reference));
+  }
+  for (const count of [0, 3, 5, 7, 9]) {
+    const reference = { ...video, timestampsMs: Array.from({ length: count }, (_, i) => i) };
+    assert.equal(AtlasVisualReferenceRequest.safeParse(reference).success, false);
+    assert.equal(validateAtlasVisual(reference), false);
+  }
+  assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, timestampsMs: [1, 2, 3, 4, 4, 5] }).success, false);
   assert.equal(AtlasVisualReferenceRequest.safeParse({ ...video, extra: true }).success, false);
 });
 

@@ -47,3 +47,19 @@ References checked 21 December 2026:
 - Test pasted direct MP4 and WebM URLs that you own and whose server supports CORS, on desktop and Android. Verify no fetching on typing; reject redirects, non-video responses, large transfers and invalid sources. Cancel a slow import. Preview, send and retry. Verify a single normal metered Atlas operation. Change the URL and confirm stale pixels cannot be sent.
 - Verify normal local uploads, text attachments, age gating, YouTube optional transcript fallback and plain conversations.
 - The test fixtures mock network responses; they are not evidence that arbitrary media hosts work, that motion/audio was analyzed, or that the frontend is published.
+
+## Phase 1.1: duration-adaptive sampling (22 December 2026)
+
+For both local videos and authorized direct MP4/WebM files, the browser chooses the number of samples from the duration:
+
+| Clip duration | Stills | Sheet before compression |
+| --- | ---: | --- |
+| 1–15 seconds | 4 | 1280 × 776 |
+| Over 15–60 seconds | 6 | 1280 × 1164 |
+| Over 60–300 seconds | 8 | 1280 × 1280 |
+
+Four-frame clips retain the old sample positions. Longer clips use evenly spaced samples from 5% to 95% of the clip (not content-adaptive scene detection). All frames are drawn into one timestamped JPEG, arranged in two columns, with a 45-second overall video-seek deadline. The preview reports the actual count before submission; per-frame resolution on the eight-still sheet is lower. Audio and intermediate motion remain unavailable.
+
+The API still accepts the legacy three-field visual payload and four-still clients, plus six and eight sorted, distinct timestamps. The maximum JPEG data URL (240,000 characters), request bytes (512,000), image dimensions (1,400 pixels per side), duration (300 seconds), source-size limits, adult entitlement, metered Luna path, token preflight and existing limits are unchanged. Larger sheets may consume more image input tokens despite using one JPEG; existing metering and request budgets still apply. No new provider, storage, migration or paid endpoint.
+
+Release order: run the four focused test files, typecheck and build the full application; deploy the updated `atlas` Edge Function with its existing JWT verification and import map intact **before** publishing the new frontend. Old frontend clients continue to work against the new function. Do not roll the server back to four-only while a six/eight-frame frontend is live. Test a short, a 30-second and a two-minute clip in an eligible account, then repeat on Android. Check actual sample counts in both the preview and the response, and confirm normal text/image chats still work. For unreadable tutorial text, ask the learner for a closer screenshot or a shorter clip.
