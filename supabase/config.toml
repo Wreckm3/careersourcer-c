@@ -17,3 +17,6 @@ verify_jwt = true
 
 [functions.atlas-research]
 verify_jwt = true
+
+[functions.atlas-audio-transcribe]
+verify_jwt = true

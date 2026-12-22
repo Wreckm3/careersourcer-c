@@ -791,6 +791,7 @@ export default function AtlasWorkspace() {
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
                   visionEnabled={visionEnabled}
+                  audioPilotUserId={import.meta.env.VITE_ATLAS_AUDIO_PILOT_ENABLED === "true" && visionEnabled && attachmentsEnabled ? user.id : undefined}
                   visionUnavailableReason={visionReleaseEnabled && composerMode === "ready" && !visionEnabled ? "Photo and video analysis is currently available to eligible adult learners aged 18 and over." : undefined}
                   accessChecking={composerMode === "rechecking"}
                   messages={messages}

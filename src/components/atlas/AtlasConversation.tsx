@@ -8,6 +8,8 @@ import { fetchAtlasDirectVideo, findDirectVideoLinks } from "@/lib/atlas/directV
 import { ATLAS_VISUAL_ACCEPT, atlasVisualKind, readAtlasVisual } from "@/lib/atlas/visualExtract";
 import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
 import { ScanEye } from "lucide-react";
+import { ATLAS_AUDIO_SOURCE_MAX_BYTES } from "../../../supabase/functions/_shared/atlas/audio";
+import { transcribeSelectedAtlasVideo } from "@/lib/atlas/audioTransport";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import { Link } from "react-router-dom";
@@ -38,6 +40,7 @@ export interface AtlasConversationProps {
   onDraftChange: (value: string) => void;
   onSubmit: (files?: AtlasTextAttachment[], vision?: AtlasVisualReference) => boolean;
   visionEnabled?: boolean;
+  audioPilotUserId?: string;
   visionUnavailableReason?: string;
   attachmentsEnabled?: boolean;
   onModeChange?: (mode: AtlasResponseMode) => void;
@@ -220,6 +223,7 @@ export function AtlasConversation({
   onSubmit,
   attachmentsEnabled = false,
   visionEnabled = false,
+  audioPilotUserId,
   visionUnavailableReason,
   onPreparePrompt,
   onRetry,
@@ -231,6 +235,19 @@ export function AtlasConversation({
   const [visualError, setVisualError] = useState<string | null>(null);
   const [visualSource, setVisualSource] = useState<string | undefined>();
   const linkImport = useRef<AbortController | null>(null);
+  const audioImport = useRef<AbortController | null>(null);
+  const [speechSource, setSpeechSource] = useState<File>();
+  const [speech, setSpeech] = useState<AtlasTextAttachment>();
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const audioEnabled = Boolean(audioPilotUserId && visionEnabled && attachmentsEnabled);
+  const clearSpeech = () => {
+    audioImport.current?.abort();
+    setSpeechSource(undefined); setSpeech(undefined); setSpeechError(null);
+  };
+  const retainSpeechSource = (file: File, prepared: AtlasVisualReference) => {
+    clearSpeech();
+    if (audioEnabled && prepared.kind === "video" && file.size <= ATLAS_AUDIO_SOURCE_MAX_BYTES) setSpeechSource(file);
+  };
   const reading = useRef(false);
   const mounted = useRef(false);
   const [files, setFiles] = useState<AtlasTextAttachment[]>([]);
@@ -243,12 +260,12 @@ export function AtlasConversation({
   const attachTranscript = (attachment: AtlasTextAttachment) => {
     if (!attachmentsEnabled || streaming || reading.current || accessLocked) return false;
     const next = [...files, attachment];
-    if (!validateAtlasAttachments(next)) { setFileError("Choose distinct files within the existing three-file and 6,000-character limits."); return false; }
+    if (!validateAtlasAttachments(speech ? [...next, speech] : next)) { setFileError("Choose distinct files within the existing three-file and 6,000-character limits."); return false; }
     setFiles(next);
     setFileError(null);
     return true;
   };
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; linkImport.current?.abort(); }; }, []);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; linkImport.current?.abort(); audioImport.current?.abort(); }; }, []);
   const selectFiles = async (incoming: File[]) => {
     if (!attachmentsEnabled || streaming || reading.current || accessLocked || !incoming.length) return;
     setFileError(null);
@@ -274,9 +291,9 @@ export function AtlasConversation({
       for (const file of incoming) {
         if (!mounted.current) return;
         next.push(await readAtlasReferenceFile(file));
-        if (!validateAtlasAttachments(next)) throw new Error("Choose distinct files with at most 6,000 extracted characters total.");
+        if (!validateAtlasAttachments(speech ? [...next, speech] : next)) throw new Error("Choose distinct files with at most 6,000 extracted characters total.");
       }
-      if (!validateAtlasAttachments(next)) throw new Error("Choose distinct files with at most 6,000 characters total.");
+      if (!validateAtlasAttachments(speech ? [...next, speech] : next)) throw new Error("Choose distinct files with at most 6,000 characters total.");
       if (mounted.current) setFiles(next);
     } catch (e) { if (mounted.current) setFileError(e instanceof Error ? e.message : "Could not read file."); }
     finally { reading.current = false; if (mounted.current) setFileBusy(false); }
@@ -286,7 +303,7 @@ export function AtlasConversation({
     reading.current = true; setFileBusy(true); setVisualError(null); setFileError(null);
     try {
       const prepared = await readAtlasVisual(file);
-      if (mounted.current) { setVisual(prepared); setVisualSource(undefined); }
+      if (mounted.current) { setVisual(prepared); setVisualSource(undefined); retainSpeechSource(file, prepared); }
     } catch (caught) { if (mounted.current) setVisualError(caught instanceof Error ? caught.message : "Could not prepare visual reference."); }
     finally { reading.current = false; if (mounted.current) setFileBusy(false); }
   };
@@ -299,13 +316,34 @@ export function AtlasConversation({
       const file = await fetchAtlasDirectVideo(url, controller.signal);
       if (controller.signal.aborted || !mounted.current) return;
       const prepared = await readAtlasVisual(file);
-      if (!controller.signal.aborted && mounted.current) { setVisual(prepared); setVisualSource(url); }
+      if (!controller.signal.aborted && mounted.current) { setVisual(prepared); setVisualSource(url); retainSpeechSource(file, prepared); }
     } catch (caught) {
       if (mounted.current && !controller.signal.aborted) setVisualError(caught instanceof Error ? caught.message : "Could not import linked video.");
     } finally {
       if (linkImport.current === controller) {
         linkImport.current = null;
         reading.current = false;
+        if (mounted.current) setFileBusy(false);
+      }
+    }
+  };
+  const loadSpeech = async () => {
+    if (!audioEnabled || !audioPilotUserId || !speechSource || speech || !visual || visual.kind !== "video" ||
+        streaming || accessChecking || accessLocked || reading.current || directVideoMismatch || files.length) return;
+    const controller = new AbortController();
+    audioImport.current = controller;
+    reading.current = true; setFileBusy(true); setSpeechError(null);
+    try {
+      const attachment = await transcribeSelectedAtlasVideo(speechSource, audioPilotUserId, controller.signal);
+      if (mounted.current && !controller.signal.aborted) {
+        if (!validateAtlasAttachments([...files, attachment])) throw new Error("Remove another text attachment to make room for the speech transcript, then retry.");
+        setSpeech(attachment);
+      }
+    } catch (caught) {
+      if (mounted.current && !controller.signal.aborted) setSpeechError(caught instanceof Error ? caught.message : "Could not transcribe speech.");
+    } finally {
+      if (audioImport.current === controller) {
+        audioImport.current = null; reading.current = false;
         if (mounted.current) setFileBusy(false);
       }
     }
@@ -367,8 +405,14 @@ export function AtlasConversation({
   const submit = () => {
     if (accessChecking) return; // Retain the locally selected file until the same account is verified again.
     if ((!draft.trim() && !(attachmentsEnabled && files.length) && !(visionEnabled && visual)) || streaming || reading.current || youtubeMismatch || directVideoMismatch) return;
+    if (speech && (!audioEnabled || !visual || visual.kind !== "video")) {
+      setSpeechError("Audio access or the selected video changed. Remove the speech transcript before sending.");
+      return;
+    }
+    const sendFiles = speech ? [...files, speech] : files;
+    if (sendFiles.length && !validateAtlasAttachments(sendFiles)) { setFileError("Attachments exceed the text limit."); return; }
     const accepted = onSubmit(
-      attachmentsEnabled && files.length ? files : undefined,
+      attachmentsEnabled && sendFiles.length ? sendFiles : undefined,
       visionEnabled ? visual : undefined
     );
 
@@ -380,6 +424,7 @@ export function AtlasConversation({
     }
     setVisual(undefined);
     setVisualSource(undefined);
+    clearSpeech();
     setVisualError(null);
     setFiles([]);
     setFileError(null);
@@ -538,9 +583,21 @@ export function AtlasConversation({
             {directVideoMismatch && <p role="alert" className="text-atlas-foreground">The loaded visual samples belong to a different link. Remove the preview or restore the original link before sending.</p>}
             {visualError && <p role="alert">{visualError}</p>}
             {visual && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-3">
-              <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? `${visualSource ? "Linked video" : "Video frame"} preview · ${visual.timestampsMs.length} sampled stills` : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualSource(undefined); setVisualError(null); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
+              <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? `${visualSource ? "Linked video" : "Video frame"} preview · ${visual.timestampsMs.length} sampled stills` : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualSource(undefined); setVisualError(null); clearSpeech(); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
               <img src={visual.dataUrl} alt={visual.kind === "video" ? `${visual.timestampsMs.length} sampled video frames with approximate times` : "Selected visual reference"} className="mt-2 max-h-64 max-w-full rounded object-contain" />
-              <p className="mt-2 leading-5">Review before sending. Only this compressed preview is sent to Atlas and OpenAI on send. Video audio and intervening motion are unavailable. Normal metered credits apply. Only share authorized work; avoid identifiable photos of minors, personal data, identification documents, passwords and confidential material.</p>
+              <p className="mt-2 leading-5">Review before sending. The compressed preview and any reviewed text attachments are sent to Atlas on send. {audioEnabled ? "Intervening motion is unavailable; speech is separate and optional." : "Video audio and intervening motion are unavailable."} Normal metered credits apply. Only share authorized work; avoid identifiable photos of minors, personal data, identification documents, passwords and confidential material.</p>
+              {audioEnabled && visual.kind === "video" && speechSource && !speech && <div className="mt-3 space-y-1">
+                <p>Optional: transcribe up to the first two minutes of speech. Clicking sends extracted audio (not the original video) to OpenAI and uses the separate audio pilot budget. Only share voices you have permission to process; no identifiable minors or sensitive recordings. Remove other text attachments before transcribing.</p>
+                <button type="button" className="rounded-md bg-atlas-accent px-3 py-1.5 font-medium text-atlas-button-foreground disabled:opacity-40"
+                  disabled={streaming || fileBusy || accessChecking || accessLocked || directVideoMismatch || files.length > 0}
+                  onClick={() => void loadSpeech()}>Transcribe speech</button>
+              </div>}
+              {speech && <details className="mt-3 rounded-md border border-atlas-border p-2">
+                <summary className="cursor-pointer font-medium">Speech excerpt · review before sending</summary>
+                <p className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap">{speech.text}</p>
+                <button type="button" disabled={fileBusy || streaming} onClick={() => { setSpeech(undefined); setSpeechError(null); }} className="mt-2 underline">Remove speech excerpt</button>
+              </details>}
+              {speechError && <p className="mt-2" role="alert">{speechError}</p>}
             </div>}
             {fileBusy && !attachmentsEnabled && <p role="status">Preparing reference locally…</p>}
           </div>}
