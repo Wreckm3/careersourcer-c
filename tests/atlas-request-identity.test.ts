@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createPendingAtlasRequests, parseAtlasOperationStatuses } from "../src/lib/atlas/requestIdentity";
-import { createAtlasRecoveryGuard, recoverAtlasOperation } from "../src/lib/atlas/operationRecovery";
+import { createAtlasRetryRequestId, createPendingAtlasRequests, parseAtlasOperationStatuses } from "../src/lib/atlas/requestIdentity";
+import { canRetryAtlasOperation, createAtlasOperationInFlightGuard, createAtlasRecoveryGuard, recoverAtlasOperation } from "../src/lib/atlas/operationRecovery";
 
 test("a failed logical request retains its key and completion allows a new request", async () => {
   let next = 0;
@@ -42,6 +42,62 @@ test("operation status is validated and only represents accounting state", () =>
   assert.throws(() => parseAtlasOperationStatuses([{ ...row, accounting_status: "delivered" }]));
   assert.throws(() => parseAtlasOperationStatuses([{ ...row, created_at: "invalid" }]));
   assert.throws(() => parseAtlasOperationStatuses(null));
+});
+
+test("only confirmed failed or released requests can be retried", () => {
+  const originalRequestId = "00000000-0000-4000-8000-000000000001";
+  const status = (accounting_status: "pending" | "reserved" | "uncertain" | "settled" | "failed" | "released") => ({
+    operation_id: originalRequestId,
+    kind: "chat",
+    created_at: "2026-12-05T12:00:00Z",
+    accounting_status,
+  });
+
+  assert.equal(canRetryAtlasOperation(status("pending")), false);
+  assert.equal(canRetryAtlasOperation(status("reserved")), false);
+  assert.equal(canRetryAtlasOperation(status("uncertain")), false);
+  assert.equal(canRetryAtlasOperation(status("settled")), false);
+  assert.equal(canRetryAtlasOperation(status("failed")), true);
+  assert.equal(canRetryAtlasOperation(status("released")), true);
+  assert.equal(canRetryAtlasOperation(null), false);
+});
+
+test("duplicate attempts for one operation are suppressed until the in-flight attempt finishes", async () => {
+  const guard = createAtlasOperationInFlightGuard();
+  const operationId = "00000000-0000-4000-8000-000000000001";
+  let releaseFirst: (() => void) | undefined;
+  let startedFirst: (() => void) | undefined;
+  const firstStarted = new Promise<void>((resolve) => { startedFirst = resolve; });
+  let calls = 0;
+  const first = guard.run(operationId, async () => {
+    calls++;
+    startedFirst?.();
+    await new Promise<void>((resolve) => { releaseFirst = resolve; });
+  });
+  await firstStarted;
+
+  await guard.run(operationId, async () => { calls++; });
+  await guard.run("00000000-0000-4000-8000-000000000002", async () => { calls++; });
+  assert.equal(calls, 2);
+
+  releaseFirst?.();
+  await first;
+  await guard.run(operationId, async () => { calls++; });
+  assert.equal(calls, 3);
+});
+
+test("a new retry request never reuses the duplicate original request ID", () => {
+  const originalRequestId = "00000000-0000-4000-8000-000000000001";
+  const replacementRequestId = "00000000-0000-4000-8000-000000000002";
+  const generated = [originalRequestId, replacementRequestId];
+  const retryRequestId = createAtlasRetryRequestId(originalRequestId, () => {
+    const next = generated.shift();
+    assert.ok(next);
+    return next;
+  });
+
+  assert.equal(retryRequestId, replacementRequestId);
+  assert.notEqual(retryRequestId, originalRequestId);
 });
 
 test("a request can be recovered by ID without generation or payload storage", async () => {

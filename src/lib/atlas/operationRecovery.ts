@@ -2,6 +2,26 @@ import { parseAtlasOperationStatuses, type AtlasOperationStatus } from "./reques
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Only terminal no-charge outcomes may be submitted again as a new operation. */
+export function canRetryAtlasOperation(operation: AtlasOperationStatus | null | undefined): boolean {
+  return operation?.accounting_status === "failed" || operation?.accounting_status === "released";
+}
+
+export function createAtlasOperationInFlightGuard() {
+  const inFlight = new Set<string>();
+  return {
+    async run<T>(operationId: string, operation: () => Promise<T>): Promise<T | undefined> {
+      if (inFlight.has(operationId)) return;
+      inFlight.add(operationId);
+      try {
+        return await operation();
+      } finally {
+        inFlight.delete(operationId);
+      }
+    },
+  };
+}
+
 /** Only a previously claimed, authenticated operation may be recovered.
  * `readStatus` is the read-only status RPC; this path has no generation API. */
 export async function recoverAtlasOperation(

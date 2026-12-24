@@ -20,9 +20,9 @@ import type { AtlasTextAttachment } from "../../supabase/functions/_shared/atlas
 import type { AtlasVisualReference } from "../../supabase/functions/_shared/atlas/vision";
 import { mayUseAtlasVisionAccount } from "../../supabase/functions/_shared/atlas/ageEligibility";
 import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
-import { createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
+import { createAtlasRetryRequestId, createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
-import { createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
+import { canRetryAtlasOperation, createAtlasOperationInFlightGuard, createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
 import { atlasComposerMode } from "@/lib/atlas/composerAccess";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
@@ -75,6 +75,11 @@ function toWorkspaceProject(project: AtlasProject | null): AtlasWorkspaceProject
   return [{ id: project.id, title: project.title, summary: project.description }];
 }
 
+function retryBlockedMessage(operation: OperationStatus | null) {
+  if (!operation) return "We couldn't confirm the original request's accounting status, so it was not sent again.";
+  return `The original request is ${operation.accounting_status}; it was not sent again. A new attempt is allowed only after it is marked failed or released.`;
+}
+
 export default function AtlasWorkspace() {
   const location = useLocation();
   const { user, session, loading: authLoading } = useAuth();
@@ -107,7 +112,7 @@ export default function AtlasWorkspace() {
   const recoveryGuard = useMemo(createAtlasRecoveryGuard, []);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<{
     prompt: string;
-    requestId: string;
+    originalRequestId: string;
     messages: AtlasConversationMessage[];
     userId: string;
     textAttachments?: AtlasTextAttachment[];
@@ -124,8 +129,14 @@ export default function AtlasWorkspace() {
   const [attachmentReset, setAttachmentReset] = useState(0);
   const attachmentAccount = useRef<string | null>(null);
   const attachmentOperation = useRef<string | null>(null);
+  const retryAccount = useRef<string | null>(null);
+  const retryInFlight = useRef(false);
+  const retryRevision = useRef(0);
   useLayoutEffect(() => {
     attachmentAccount.current = user?.id ?? null;
+    retryAccount.current = user?.id ?? null;
+    retryInFlight.current = false;
+    retryRevision.current++;
     setLastFailedPrompt(null);
     if (attachmentOperation.current) {
       attachmentOperation.current = null;
@@ -133,7 +144,10 @@ export default function AtlasWorkspace() {
       setMessages([]);
       setDraft("");
     }
-    return () => { attachmentAccount.current = null; };
+    return () => {
+      attachmentAccount.current = null;
+      retryAccount.current = null;
+    };
   }, [user?.id]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -152,6 +166,7 @@ export default function AtlasWorkspace() {
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
   const pendingStudyFlow = useRef(createPendingAtlasRequests());
+  const studyFlowAttemptGuard = useRef(createAtlasOperationInFlightGuard());
 
   // The browser only reflects a server-authorized access decision. Missing,
   // stale, or failed checks stay closed; the Edge Function repeats the check.
@@ -504,7 +519,9 @@ export default function AtlasWorkspace() {
     }
 
     const prompt = retryAttempt?.prompt ?? trimmed;
-    const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
+    const requestId = retryAttempt
+      ? createAtlasRetryRequestId(retryAttempt.originalRequestId)
+      : crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     const accountId = controllerContext.userId;
     const attachmentTurn = Boolean(files?.length || vision);
@@ -536,7 +553,7 @@ export default function AtlasWorkspace() {
       if (!current()) return;
       const failure = caught as Error & { upgrade?: boolean };
       setMessages(pendingMessages ?? priorMessages);
-      setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
+      setLastFailedPrompt({ prompt, originalRequestId: requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
       setError({
         message: failure.message || "Network problem reaching Atlas. Try again.",
         upgrade: failure.upgrade,
@@ -550,9 +567,53 @@ export default function AtlasWorkspace() {
     }
   }, [accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
-  const retry = useCallback(() => {
-    if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
-  }, [lastFailedPrompt, send]);
+  const retry = useCallback(async () => {
+    const retryAttempt = lastFailedPrompt;
+    const userId = controllerContext?.userId;
+    if (!retryAttempt || !userId || retryAttempt.userId !== userId || retryAccount.current !== userId || retryInFlight.current) return;
+
+    retryInFlight.current = true;
+    const revision = retryRevision.current;
+    try {
+      const operation = await loadAtlasOperationStatus(retryAttempt.originalRequestId);
+      if (retryRevision.current !== revision || retryAccount.current !== userId) return;
+      if (!canRetryAtlasOperation(operation)) {
+        setError({ message: retryBlockedMessage(operation) });
+        return;
+      }
+      await send(retryAttempt.prompt, retryAttempt);
+    } catch {
+      if (retryRevision.current === revision && retryAccount.current === userId) {
+        setError({ message: "We couldn't confirm the original request's accounting status, so it was not sent again." });
+      }
+    } finally {
+      if (retryRevision.current === revision && retryAccount.current === userId) retryInFlight.current = false;
+    }
+  }, [controllerContext, lastFailedPrompt, send]);
+
+  const allowNewStudyFlowAttempt = useCallback(async (operationId: string) => {
+    const userId = user?.id;
+    if (!userId || retryAccount.current !== userId) return;
+
+    await studyFlowAttemptGuard.current.run(operationId, async () => {
+      const revision = retryRevision.current;
+      try {
+        const operation = await loadAtlasOperationStatus(operationId);
+        if (retryRevision.current !== revision || retryAccount.current !== userId) return;
+        if (!operation?.kind.startsWith("studyflow_") || !canRetryAtlasOperation(operation)) {
+          setError({ message: retryBlockedMessage(operation) });
+          return;
+        }
+        if (window.confirm("Allow a new StudyFlow request? The earlier request is confirmed failed or released. Sending again can use credits and incur costs again.")) {
+          await pendingStudyFlow.current.forgetById(operationId);
+        }
+      } catch {
+        if (retryRevision.current === revision && retryAccount.current === userId) {
+          setError({ message: "We couldn't confirm the original request's accounting status, so a new attempt was not allowed." });
+        }
+      }
+    });
+  }, [user?.id]);
 
   const panelTransition = reducedMotion
     ? { duration: 0 }
@@ -763,11 +824,7 @@ export default function AtlasWorkspace() {
             recovery={recoveredOperation?.userId === user.id ? recoveredOperation : null}
             onRefresh={() => setOperationRevision((revision) => revision + 1)}
             onRecover={(operationId) => { void recoverOperation(operationId); }}
-            onForget={(operationId) => {
-              if (window.confirm("Allow a new StudyFlow request? The earlier request may still have incurred charges. Sending again can use credits and incur costs again.")) {
-                void pendingStudyFlow.current.forgetById(operationId);
-              }
-            }}
+            onForget={(operationId) => { void allowNewStudyFlowAttempt(operationId); }}
           />}
 
           <div className="flex min-h-0 flex-1">

@@ -5,6 +5,16 @@ export type AtlasOperationStatus = {
   accounting_status: "pending" | "reserved" | "uncertain" | "settled" | "failed" | "released";
 };
 
+/** A retry is a new operation, never a replay of the original request ID. */
+export function createAtlasRetryRequestId(
+  originalRequestId: string,
+  makeId: () => string = () => crypto.randomUUID(),
+): string {
+  let requestId = makeId();
+  while (requestId === originalRequestId) requestId = makeId();
+  return requestId;
+}
+
 /** Status is financial accounting, never proof that an answer was delivered. */
 export function parseAtlasOperationStatuses(value: unknown): AtlasOperationStatus[] {
   if (!Array.isArray(value)) throw new Error("Atlas request status is unavailable.");

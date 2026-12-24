@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { AtlasOperationStatus as Operation } from "@/lib/atlas/requestIdentity";
+import { canRetryAtlasOperation } from "@/lib/atlas/operationRecovery";
 
 export type AtlasRecoveredRequest = {
   id: string;
@@ -46,7 +47,7 @@ export function AtlasOperationStatus({ operations, loading, error, recovery, onR
       {operations.map((operation) => <li key={operation.operation_id}>
         {operation.kind.replace(/_/g, " ")} · {operation.accounting_status} · {new Date(operation.created_at).toLocaleString()} · <span className="select-all">{operation.operation_id}</span>
         <button type="button" className="ml-2 underline" onClick={() => onRecover(operation.operation_id)}>Recover status</button>
-        {operation.kind.startsWith("studyflow_") && operation.accounting_status !== "settled" && <button type="button" className="ml-2 underline" onClick={() => onForget(operation.operation_id)}>Allow a new attempt</button>}
+        {operation.kind.startsWith("studyflow_") && canRetryAtlasOperation(operation) && <button type="button" className="ml-2 underline" onClick={() => onForget(operation.operation_id)}>Allow a new attempt</button>}
       </li>)}
     </ul>}
   </details>;
