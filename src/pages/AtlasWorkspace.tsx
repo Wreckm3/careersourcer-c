@@ -23,6 +23,8 @@ import { resolveAtlasExperienceTheme } from "@/lib/atlas/experience";
 import { createAtlasRetryRequestId, createPendingAtlasRequests, type AtlasOperationStatus as OperationStatus } from "@/lib/atlas/requestIdentity";
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
 import { canRetryAtlasOperation, createAtlasOperationInFlightGuard, createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
+import { createAtlasConversationHistoryGuard, type AtlasSavedConversation } from "@/lib/atlas/conversationHistory";
+import { atlasConversationHistory } from "@/lib/atlas/conversationHistoryClient";
 import { atlasComposerMode } from "@/lib/atlas/composerAccess";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
@@ -98,9 +100,18 @@ export default function AtlasWorkspace() {
   const phases = usePhases(progress.selectedPath);
   const reducedMotion = useReducedMotion();
   const [messages, setMessages] = useState<AtlasConversationMessage[]>([]);
-  const [archivedMessages, setArchivedMessages] = useState<AtlasConversationMessage[]>([]);
-  const [storedMessages, setStoredMessages] = useState<AtlasConversationMessage[]>([]);
+  const [conversations, setConversations] = useState<AtlasSavedConversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [historyUserId, setHistoryUserId] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historySyncError, setHistorySyncError] = useState<string | null>(null);
+  const [historyRetry, setHistoryRetry] = useState(0);
+  const [matchingConversationIds, setMatchingConversationIds] = useState<string[] | null>(null);
+  const [historySaveRetryAvailable, setHistorySaveRetryAvailable] = useState(false);
+  const [transcriptLoading, setTranscriptLoading] = useState(false);
   const [storedProject, setStoredProject] = useState<AtlasProject | null>(null);
+  const [studyFlowBusy, setStudyFlowBusy] = useState(false);
   const [draft, setDraft] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [error, setError] = useState<{ message: string; upgrade?: boolean } | null>(null);
@@ -132,6 +143,59 @@ export default function AtlasWorkspace() {
   const retryAccount = useRef<string | null>(null);
   const retryInFlight = useRef(false);
   const retryRevision = useRef(0);
+  const historyGuard = useMemo(createAtlasConversationHistoryGuard, []);
+  const historyAccount = useRef<string | null>(null);
+  const historyRevision = useRef(0);
+  const historySelectionRevision = useRef(0);
+  const historyAutoSelectionDone = useRef(false);
+  const activeConversationIdRef = useRef<string | null>(null);
+  const streamingRef = useRef(false);
+  const studyFlowBusyRef = useRef(false);
+  const historySearchTimer = useRef<number | null>(null);
+  const historySearchRevision = useRef(0);
+  const pendingHistorySave = useRef<{
+    userId: string;
+    conversationId: string;
+    role: "user" | "assistant";
+    content: string;
+    idempotencyKey: string;
+    conversationReady: boolean;
+    resume?: () => Promise<void>;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const userId = user?.id ?? null;
+    historyGuard.activate(userId);
+    historyAccount.current = userId;
+    historyRevision.current++;
+    historySelectionRevision.current++;
+    if (historySearchTimer.current !== null) window.clearTimeout(historySearchTimer.current);
+    historySearchTimer.current = null;
+    historySearchRevision.current++;
+    historyAutoSelectionDone.current = false;
+    activeConversationIdRef.current = null;
+    setHistoryUserId(userId);
+    setConversations([]);
+    setActiveConversationId(null);
+    setMessages([]);
+    setDraft("");
+    setStreaming(false);
+    streamingRef.current = false;
+    setStudyFlowBusy(false);
+    studyFlowBusyRef.current = false;
+    setError(null);
+    setLastFailedPrompt(null);
+    setHistoryError(null);
+    setHistorySyncError(null);
+    setMatchingConversationIds(null);
+    setHistoryLoading(Boolean(userId));
+    setTranscriptLoading(false);
+    setHistorySaveRetryAvailable(false);
+    pendingHistorySave.current = null;
+    return () => {
+      historyGuard.activate(null);
+      historyAccount.current = null;
+    };
+  }, [historyGuard, user?.id]);
   useLayoutEffect(() => {
     attachmentAccount.current = user?.id ?? null;
     retryAccount.current = user?.id ?? null;
@@ -161,7 +225,6 @@ export default function AtlasWorkspace() {
   const [studyEvidence, setStudyEvidence] = useState<AtlasStudyFlowEvidence[]>([]);
   const [studyAssessments, setStudyAssessments] = useState<AtlasStudyFlowAssessmentRecord[]>([]);
   const [studyFlowLoading, setStudyFlowLoading] = useState(false);
-  const [studyFlowBusy, setStudyFlowBusy] = useState(false);
   const [studyFlowError, setStudyFlowError] = useState<string | null>(null);
   const celebrationTimerRef = useRef<number | null>(null);
   const sidebarPanelRef = useRef<HTMLDivElement>(null);
@@ -255,10 +318,277 @@ export default function AtlasWorkspace() {
     [atlasTier, navigationLessonContext, progress.completedSessions, progress.selectedPath, progress.streakCurrent, user],
   );
 
+  const upsertSavedConversation = useCallback((conversation: AtlasSavedConversation) => {
+    setConversations((previous) => [
+      conversation,
+      ...previous.filter((item) => item.id !== conversation.id),
+    ].sort((left, right) => right.updated_at.localeCompare(left.updated_at)));
+  }, []);
+
+  const loadConversationHistory = useCallback(async (
+    userId: string,
+    isCurrent: () => boolean,
+    refreshTranscript: boolean,
+  ) => {
+    const selectionRevision = historySelectionRevision.current;
+    try {
+      let saved = await atlasConversationHistory.listConversations(userId);
+      if (saved.length === 0) {
+        const memory = await memoryService.load(userId, atlasTier);
+        const legacyMessages = memory.recentConversations.filter((message) => message.content.trim());
+        if (legacyMessages.length > 0) {
+          await atlasConversationHistory.importLegacySnapshot(userId, legacyMessages);
+          saved = await atlasConversationHistory.listConversations(userId);
+        }
+      }
+      if (!isCurrent()) return;
+      setConversations(saved);
+      setHistoryError(null);
+      setHistorySyncError(null);
+
+      let selectedId = activeConversationIdRef.current;
+      if (selectedId && !saved.some((conversation) => conversation.id === selectedId)) {
+        selectedId = null;
+        activeConversationIdRef.current = null;
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+      if (!selectedId && !historyAutoSelectionDone.current) {
+        selectedId = saved[0]?.id ?? null;
+        historyAutoSelectionDone.current = true;
+        activeConversationIdRef.current = selectedId;
+        setActiveConversationId(selectedId);
+        setMessages([]);
+      }
+
+      if (selectedId && (refreshTranscript || activeConversationIdRef.current === selectedId) &&
+          selectionRevision === historySelectionRevision.current &&
+          !streamingRef.current && !studyFlowBusyRef.current) {
+        setTranscriptLoading(true);
+        const savedMessages = await atlasConversationHistory.loadMessages(userId, selectedId);
+        if (isCurrent() && selectionRevision === historySelectionRevision.current &&
+            activeConversationIdRef.current === selectedId) {
+          setMessages(savedMessages.map(({ role, content }) => ({ role, content })));
+        }
+      } else if (!selectedId && selectionRevision === historySelectionRevision.current) {
+        setTranscriptLoading(false);
+      }
+    } catch (caught) {
+      if (isCurrent()) {
+        setHistoryError(caught instanceof Error
+          ? `Saved conversation history could not be loaded: ${caught.message}`
+          : "Saved conversation history could not be loaded. Please try again.");
+      }
+    } finally {
+      if (isCurrent()) {
+        setHistoryLoading(false);
+        if (selectionRevision === historySelectionRevision.current) setTranscriptLoading(false);
+      }
+    }
+  }, [atlasTier, memoryService]);
+
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || authLoading) {
+      setHistoryLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const isCurrent = () => !cancelled && historyGuard.capture(userId)();
+    setHistoryLoading(true);
+    setHistoryError(null);
+    const refresh = () => { void loadConversationHistory(userId, isCurrent, true); };
+    refresh();
+    const unsubscribe = atlasConversationHistory.subscribe(userId, refresh, (caught) => {
+      if (isCurrent()) setHistorySyncError(caught.message);
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+  }, [authLoading, historyGuard, historyRetry, loadConversationHistory, user?.id]);
+
+  const ensureActiveConversation = useCallback(async (userId: string, title: string, preferredId?: string) => {
+    if (historyAccount.current !== userId) throw new Error("Your account changed before this conversation could be saved.");
+    const conversationId = activeConversationIdRef.current ?? preferredId ?? crypto.randomUUID();
+    const conversation = await atlasConversationHistory.createConversation(userId, title, conversationId);
+    if (historyAccount.current !== userId) throw new Error("Your account changed before this conversation could be saved.");
+    activeConversationIdRef.current = conversation.id;
+    historyAutoSelectionDone.current = true;
+    setActiveConversationId(conversation.id);
+    upsertSavedConversation(conversation);
+    return conversation.id;
+  }, [upsertSavedConversation]);
+
+  const retryConversationSave = useCallback(async () => {
+    const pending = pendingHistorySave.current;
+    if (!pending || historyAccount.current !== pending.userId) return;
+    if (!pending.conversationReady && pending.resume) {
+      pendingHistorySave.current = null;
+      setHistorySaveRetryAvailable(false);
+      setError(null);
+      await pending.resume();
+      return;
+    }
+    try {
+      await atlasConversationHistory.appendMessage(
+        pending.userId, pending.conversationId, pending.role, pending.content, pending.idempotencyKey,
+      );
+      pendingHistorySave.current = null;
+      setHistorySaveRetryAvailable(false);
+      setError(null);
+      if (pending.resume && historyAccount.current === pending.userId) await pending.resume();
+      else if (historyAccount.current === pending.userId) {
+        void loadConversationHistory(pending.userId, () => historyAccount.current === pending.userId, true);
+      }
+    } catch {
+      setError({ message: "Your conversation is still visible here but could not be saved. Check your connection and retry the save." });
+    }
+  }, [loadConversationHistory]);
+
+  const persistLocalConversationTurn = useCallback(async (
+    userId: string,
+    prompt: string,
+    reply: string | null,
+    historyAttempt: { conversationId: string; userMessageKey: string },
+    resume: () => Promise<void>,
+  ) => {
+    const isCurrentAccount = historyGuard.capture(userId);
+    const accountRevision = historyRevision.current;
+    const current = () => isCurrentAccount() && historyRevision.current === accountRevision;
+    let conversationId = historyAttempt.conversationId;
+    let role: "user" | "assistant" = "user";
+    let content = prompt;
+    let idempotencyKey = historyAttempt.userMessageKey;
+    let conversationReady = false;
+    streamingRef.current = true;
+    setStreaming(true);
+    try {
+      conversationId = await ensureActiveConversation(userId, prompt, historyAttempt.conversationId);
+      conversationReady = true;
+      await atlasConversationHistory.appendMessage(userId, conversationId, role, content, idempotencyKey);
+      if (!current()) return false;
+      if (reply !== null) {
+        role = "assistant";
+        content = reply;
+        idempotencyKey = `${historyAttempt.userMessageKey}:reply`;
+        await atlasConversationHistory.appendMessage(userId, conversationId, role, content, idempotencyKey);
+      }
+      if (!current()) return false;
+      setError(null);
+      return true;
+    } catch (caught) {
+      if (current()) {
+        pendingHistorySave.current = {
+          userId, conversationId, role, content, idempotencyKey, conversationReady,
+          ...(role === "user" ? { resume } : {}),
+        };
+        setHistorySaveRetryAvailable(true);
+        setError({
+          message: caught instanceof Error
+            ? `This StudyFlow message could not be saved (${caught.message}). Retry the save before continuing.`
+            : "This StudyFlow message could not be saved. Retry the save before continuing.",
+        });
+      }
+      return false;
+    } finally {
+      if (current()) {
+        streamingRef.current = false;
+        setStreaming(false);
+        if (!pendingHistorySave.current) {
+          void loadConversationHistory(userId, current, true);
+        }
+      }
+    }
+  }, [ensureActiveConversation, historyGuard, loadConversationHistory]);
+
+  const handleSelectConversation = useCallback(async (conversationId: string) => {
+    const userId = user?.id;
+    if (!userId || historyLoading || historySaveRetryAvailable || pendingHistorySave.current ||
+        streamingRef.current || studyFlowBusyRef.current) return;
+    const isCurrentAccount = historyGuard.capture(userId);
+    const selectionRevision = ++historySelectionRevision.current;
+    activeConversationIdRef.current = conversationId;
+    historyAutoSelectionDone.current = true;
+    setActiveConversationId(conversationId);
+    setMessages([]);
+    setLastFailedPrompt(null);
+    setHistoryError(null);
+    setTranscriptLoading(true);
+    setError(null);
+    try {
+      const savedMessages = await atlasConversationHistory.loadMessages(userId, conversationId);
+      if (isCurrentAccount() && selectionRevision === historySelectionRevision.current &&
+          activeConversationIdRef.current === conversationId) {
+        setMessages(savedMessages.map(({ role, content }) => ({ role, content })));
+      }
+    } catch (caught) {
+      if (isCurrentAccount() && selectionRevision === historySelectionRevision.current) {
+        setHistoryError(caught instanceof Error
+          ? `This conversation could not be opened: ${caught.message}`
+          : "This conversation could not be opened. Please try again.");
+      }
+    } finally {
+      if (isCurrentAccount() && selectionRevision === historySelectionRevision.current) setTranscriptLoading(false);
+    }
+  }, [historyGuard, historyLoading, historySaveRetryAvailable, user?.id]);
+
+  const handleDeleteConversation = useCallback(async (conversationId: string) => {
+    const userId = user?.id;
+    if (!userId || historyAccount.current !== userId) return;
+    if (pendingHistorySave.current?.conversationId === conversationId) {
+      setError({ message: "Retry saving this conversation before deleting it." });
+      return;
+    }
+    const isCurrentAccount = historyGuard.capture(userId);
+    try {
+      await atlasConversationHistory.deleteConversation(userId, conversationId);
+      if (!isCurrentAccount()) return;
+      setConversations((previous) => previous.filter((conversation) => conversation.id !== conversationId));
+      if (activeConversationIdRef.current === conversationId) {
+        historySelectionRevision.current++;
+        activeConversationIdRef.current = null;
+        historyAutoSelectionDone.current = true;
+        setActiveConversationId(null);
+        setMessages([]);
+      }
+      setHistoryError(null);
+    } catch (caught) {
+      if (isCurrentAccount()) {
+        setHistoryError(caught instanceof Error ? `Conversation could not be deleted: ${caught.message}` : "Conversation could not be deleted.");
+      }
+    }
+  }, [historyGuard, user?.id]);
+
+  const handleConversationSearch = useCallback((query: string) => {
+    const userId = user?.id;
+    const normalized = query.trim();
+    const revision = ++historySearchRevision.current;
+    if (historySearchTimer.current !== null) window.clearTimeout(historySearchTimer.current);
+    if (!userId || !normalized) {
+      setMatchingConversationIds(null);
+      return;
+    }
+    setMatchingConversationIds([]);
+    const isCurrentAccount = historyGuard.capture(userId);
+    historySearchTimer.current = window.setTimeout(() => {
+      historySearchTimer.current = null;
+      void atlasConversationHistory.searchMessages(userId, normalized).then((ids) => {
+        if (isCurrentAccount() && revision === historySearchRevision.current) setMatchingConversationIds(ids);
+      }).catch((caught) => {
+        if (isCurrentAccount() && revision === historySearchRevision.current) {
+          setHistorySyncError(caught instanceof Error ? caught.message : "Conversation search is unavailable.");
+        }
+      });
+    }, 180);
+  }, [historyGuard, user?.id]);
+
   const branchData = progress.selectedPath
     ? getBranch("technology", progress.selectedPath) ?? getBranch("business", progress.selectedPath) ?? getBranch("creative", progress.selectedPath)
     : undefined;
-  const experienceTheme = resolveAtlasExperienceTheme(branchData?.category.id, messages.filter(message => message.role === "user").slice(-1)[0]?.content);
+  const visibleMessages = historyUserId === user?.id ? messages : [];
+  const experienceTheme = resolveAtlasExperienceTheme(branchData?.category.id, visibleMessages.filter(message => message.role === "user").slice(-1)[0]?.content);
   const nextLessonId = phases.phaseStates.find((state) => state.unlocked && !state.isComplete)?.nextLessonId ?? null;
   const nextLesson = nextLessonId && progress.selectedPath ? getLesson(progress.selectedPath, nextLessonId) : undefined;
   const progressPercent = branchData
@@ -279,6 +609,7 @@ export default function AtlasWorkspace() {
     scopeGuard.activate(currentStudyFlowScope);
     setStudyFlowScope(null);
     setStudyFlowBusy(false);
+    studyFlowBusyRef.current = false;
     setStudyFlowError(null);
     setStudyFlowLoading(Boolean(currentStudyFlowScope));
     return () => scopeGuard.activate(null);
@@ -323,6 +654,7 @@ export default function AtlasWorkspace() {
     const operation = scopeGuard.begin(currentStudyFlowScope);
     if (!operation) return;
     const { current } = operation;
+    studyFlowBusyRef.current = true;
     setStudyFlowBusy(true);
     setStudyFlowError(null);
     try {
@@ -336,10 +668,17 @@ export default function AtlasWorkspace() {
         if (current()) setStudyFlowError(previous => previous ?? "Atlas credits could not be refreshed. Check your wallet before another assessment.");
       } finally {
         operation.finish();
-        if (current()) setStudyFlowBusy(false);
+        studyFlowBusyRef.current = false;
+        if (current()) {
+          setStudyFlowBusy(false);
+          if (studyFlowUserId && activeConversationIdRef.current && !pendingHistorySave.current) {
+            const isCurrentAccount = historyGuard.capture(studyFlowUserId);
+            void loadConversationHistory(studyFlowUserId, isCurrentAccount, true);
+          }
+        }
       }
     }
-  }, [currentStudyFlowScope, refreshAtlasCredits, scopeGuard, studyFlowReady]);
+  }, [currentStudyFlowScope, historyGuard, loadConversationHistory, refreshAtlasCredits, scopeGuard, studyFlowReady, studyFlowUserId]);
 
   const handleSaveStudyProfile = useCallback(async (profile: AtlasStudyProfile) => {
     if (!studyFlowUserId) return;
@@ -349,23 +688,82 @@ export default function AtlasWorkspace() {
     }, "Your learner profile could not be saved.");
   }, [runStudyFlowOperation, studyFlowUserId]);
 
-  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string, chatRequest?: string) => {
-    if (!studyFlowBranchId || !studyFlowUserId || streaming) return;
+  const handleGenerateStudyFlow = useCallback(async (
+    operation: "generate" | "revise",
+    instruction: string,
+    chatRequest?: string,
+    historyConversationId?: string,
+  ) => {
+    if (!studyFlowBranchId || !studyFlowUserId || streaming || historyUserId !== studyFlowUserId ||
+        historyLoading || historyError || historySaveRetryAvailable) return;
     await runStudyFlowOperation(async current => {
-      if (chatRequest && current()) {
-        setMessages(previous => [...previous, { role: "user", content: chatRequest }]);
-        setDraft("");
-      }
       const key = JSON.stringify([studyFlowUserId, studyFlowBranchId, operation, instruction.slice(0, 1200)]);
       const requestId = await pendingStudyFlow.current.forOperation(key);
       if (!current()) return;
+      const conversationId = historyConversationId ?? activeConversationIdRef.current ?? crypto.randomUUID();
+      if (chatRequest) {
+        if (current()) {
+          setMessages(previous => [...previous, { role: "user", content: chatRequest }]);
+          setDraft("");
+        }
+        try {
+          await ensureActiveConversation(studyFlowUserId, chatRequest, conversationId);
+          await atlasConversationHistory.appendMessage(
+            studyFlowUserId, conversationId, "user", chatRequest, `studyflow-user:${requestId}`,
+          );
+        } catch (caught) {
+          if (current()) {
+            pendingHistorySave.current = {
+              userId: studyFlowUserId,
+              conversationId,
+              role: "user",
+              content: chatRequest,
+              idempotencyKey: `studyflow-user:${requestId}`,
+              conversationReady: activeConversationIdRef.current === conversationId,
+              resume: () => handleGenerateStudyFlow(operation, instruction, chatRequest, conversationId),
+            };
+            setHistorySaveRetryAvailable(true);
+            setError({
+              message: caught instanceof Error
+                ? `Your StudyFlow request could not be saved (${caught.message}). Retry the save before continuing.`
+                : "Your StudyFlow request could not be saved. Retry the save before continuing.",
+            });
+          }
+          throw caught;
+        }
+        if (!current()) return;
+      }
       const result = await generateAtlasStudyFlow(operation, instruction, requestId);
       await pendingStudyFlow.current.complete(key, requestId);
       if (!current()) return;
       setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
+      if (chatRequest) {
+        try {
+          await atlasConversationHistory.appendMessage(
+            studyFlowUserId, conversationId, "assistant", result.message,
+            `studyflow-assistant:${requestId}`,
+          );
+        } catch (caught) {
+          pendingHistorySave.current = {
+            userId: studyFlowUserId,
+            conversationId,
+            role: "assistant",
+            content: result.message,
+            idempotencyKey: `studyflow-assistant:${requestId}`,
+            conversationReady: true,
+          };
+          setHistorySaveRetryAvailable(true);
+          setError({
+            message: caught instanceof Error
+              ? `Atlas completed the StudyFlow response, but it could not be saved (${caught.message}). Retry the save to sync it across devices.`
+              : "Atlas completed the StudyFlow response, but it could not be saved. Retry the save to sync it across devices.",
+          });
+          throw caught;
+        }
+      }
       await refreshStudyFlow(current);
     }, "Atlas could not prepare a StudyFlow.", true);
-  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
+  }, [ensureActiveConversation, historyError, historyLoading, historySaveRetryAvailable, historyUserId, refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
 
   const handleApproveStudyFlow = useCallback(async () => {
     if (!studyFlowBranchId) return;
@@ -396,10 +794,6 @@ export default function AtlasWorkspace() {
     }, "Atlas could not assess this evidence.", true);
   }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
 
-  const historyMessages = useMemo(
-    () => [...storedMessages, ...archivedMessages],
-    [archivedMessages, storedMessages],
-  );
   const generationAccessLoading = authLoading || !user || generationAccess.userId !== user.id || generationAccess.loading;
   const accessLocked = generationAccessLoading || !generationAccess.allowed;
   const workspaceCheckingAccess = atlasTierLoading || authLoading || subscriptionLoading || generationAccessLoading;
@@ -418,7 +812,7 @@ export default function AtlasWorkspace() {
   const orbState: AtlasOrbState = error
     ? "error"
     : streaming
-      ? messages[messages.length - 1]?.content ? "streaming" : "processing"
+      ? visibleMessages[visibleMessages.length - 1]?.content ? "streaming" : "processing"
       : "idle";
 
   useEffect(() => {
@@ -427,7 +821,6 @@ export default function AtlasWorkspace() {
 
     void memoryService.load(user.id, atlasTier).then((memory: AtlasMemory) => {
       if (cancelled) return;
-      setStoredMessages(memory.recentConversations);
       setStoredProject(memory.currentProject);
     });
 
@@ -477,38 +870,75 @@ export default function AtlasWorkspace() {
   }, []);
 
   const handleNewConversation = useCallback(() => {
-    if (streaming) return;
-    if (messages.length > 0) {
-      setArchivedMessages((previous) => [...previous, ...messages].slice(-32));
+    if (streaming || studyFlowBusy || historyLoading || historyError || historySaveRetryAvailable ||
+        pendingHistorySave.current || historyUserId !== user?.id) {
+      if (historySaveRetryAvailable || pendingHistorySave.current) setError({ message: "Retry saving this message before starting a new conversation." });
+      return;
     }
+    historySelectionRevision.current++;
+    historyAutoSelectionDone.current = true;
+    activeConversationIdRef.current = null;
+    setActiveConversationId(null);
     setMessages([]);
+    setTranscriptLoading(false);
     setAttachmentReset(n => n + 1);
     setDraft("");
     setError(null);
     setLastFailedPrompt(null);
+    pendingHistorySave.current = null;
+    setHistorySaveRetryAvailable(false);
     setMobileDrawer(null);
-  }, [messages, streaming]);
+  }, [historyError, historyLoading, historySaveRetryAvailable, historyUserId, streaming, studyFlowBusy, user?.id]);
 
-  const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[], selectedVision?: AtlasVisualReference) => {
+  const send = useCallback(async (
+    input: string,
+    retryAttempt?: typeof lastFailedPrompt,
+    selectedFiles?: AtlasTextAttachment[],
+    selectedVision?: AtlasVisualReference,
+    historyAttempt?: { conversationId: string; userMessageKey: string },
+  ) => {
     const files = retryAttempt?.textAttachments ?? selectedFiles;
     const vision = retryAttempt?.visualReference ?? selectedVision;
     if (vision && !visionEnabled) return;
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
     const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
-    if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
+    if (!trimmed || streaming || studyFlowBusy || pendingHistorySave.current || !controllerContext ||
+        accessLocked || workspaceCheckingAccess || historyUserId !== controllerContext.userId ||
+        historyLoading || historyError) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
     const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
       openContextPanel("learning");
+      const localHistoryTurn = historyAttempt ?? {
+        conversationId: activeConversationIdRef.current ?? crypto.randomUUID(),
+        userMessageKey: `studyflow-local:${crypto.randomUUID()}`,
+      };
       if (!studyFlowReady || studyFlowError) {
         setMessages(previous => [...previous, { role: "user", content: trimmed }]);
+        const saved = await persistLocalConversationTurn(
+          controllerContext.userId,
+          trimmed,
+          null,
+          localHistoryTurn,
+          () => send(trimmed, undefined, undefined, undefined, localHistoryTurn),
+        );
+        if (!saved) return;
         setError({ message: "Your saved learning plan is unavailable. Restore it before creating a new proposal, then send your request again." });
         return;
       }
       if (studyFlow?.proposed_roadmap) {
-        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: "You already have a saved proposal. Review it in Learning path before requesting another. Your approved roadmap has not changed." }]);
+        const reply = "You already have a saved proposal. Review it in Learning path before requesting another. Your approved roadmap has not changed.";
+        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: reply }]);
+        const saved = await persistLocalConversationTurn(
+          controllerContext.userId,
+          trimmed,
+          reply,
+          localHistoryTurn,
+          () => send(trimmed, undefined, undefined, undefined, localHistoryTurn),
+        );
+        if (!saved) return;
         setDraft("");
         return;
       }
@@ -524,17 +954,55 @@ export default function AtlasWorkspace() {
       : crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     const accountId = controllerContext.userId;
+    const historyTurn = historyAttempt ?? {
+      conversationId: activeConversationIdRef.current ?? crypto.randomUUID(),
+      userMessageKey: `turn-user:${retryAttempt?.originalRequestId ?? requestId}`,
+    };
+    const isCurrentHistoryAccount = historyGuard.capture(accountId);
+    const historyAccountRevision = historyRevision.current;
     const attachmentTurn = Boolean(files?.length || vision);
     if (attachmentTurn && attachmentAccount.current !== accountId) return;
     if (attachmentTurn) attachmentOperation.current = requestId;
-    const current = () => !attachmentTurn || (attachmentAccount.current === accountId && attachmentOperation.current === requestId);
+    const current = () => isCurrentHistoryAccount() && historyRevision.current === historyAccountRevision &&
+      (!attachmentTurn || (attachmentAccount.current === accountId && attachmentOperation.current === requestId));
     setError(null);
     setDraft("");
+    setMessages([...priorMessages, { role: "user", content: prompt }]);
+    setHistorySaveRetryAvailable(false);
     setStreaming(true);
+    streamingRef.current = true;
     setLastFailedPrompt(null);
     let pendingMessages: AtlasConversationMessage[] | null = null;
 
     try {
+      let conversationId = historyTurn.conversationId;
+      try {
+        conversationId = await ensureActiveConversation(accountId, prompt, historyTurn.conversationId);
+        await atlasConversationHistory.appendMessage(
+          accountId, conversationId, "user", prompt, historyTurn.userMessageKey,
+        );
+        if (!current()) return;
+      } catch (caught) {
+        if (current()) {
+          pendingHistorySave.current = {
+            userId: accountId,
+            conversationId,
+            role: "user",
+            content: prompt,
+            idempotencyKey: historyTurn.userMessageKey,
+            conversationReady: activeConversationIdRef.current === conversationId,
+            resume: () => send(prompt, retryAttempt, files, vision, historyTurn),
+          };
+          setHistorySaveRetryAvailable(true);
+          setError({
+            message: caught instanceof Error
+              ? `Your message could not be saved (${caught.message}). Retry the save before continuing.`
+              : "Your message could not be saved. Retry the save before continuing.",
+          });
+        }
+        return;
+      }
+
       const plan = await controller.prepareTurn(controllerContext, priorMessages, prompt);
       if (!current()) return;
       pendingMessages = plan.messages;
@@ -548,11 +1016,36 @@ export default function AtlasWorkspace() {
       if (!current()) return;
       await controller.recordAssistantReply(plan, answer);
       if (!current()) return;
+      setMessages([...plan.messages, { role: "assistant", content: answer }]);
+      try {
+        await atlasConversationHistory.appendMessage(
+          accountId, historyTurn.conversationId, "assistant", answer, `turn-assistant:${requestId}`,
+        );
+      } catch (caught) {
+        if (current()) {
+          pendingHistorySave.current = {
+            userId: accountId,
+            conversationId: historyTurn.conversationId,
+            role: "assistant",
+            content: answer,
+            idempotencyKey: `turn-assistant:${requestId}`,
+            conversationReady: true,
+          };
+          setHistorySaveRetryAvailable(true);
+          setError({
+            message: caught instanceof Error
+              ? `Atlas replied, but the response could not be saved (${caught.message}). Retry the save to sync it across devices.`
+              : "Atlas replied, but the response could not be saved. Retry the save to sync it across devices.",
+          });
+          return;
+        }
+      }
+      if (!current()) return;
       await refreshAtlasCredits();
     } catch (caught) {
       if (!current()) return;
       const failure = caught as Error & { upgrade?: boolean };
-      setMessages(pendingMessages ?? priorMessages);
+      setMessages(pendingMessages ?? [...priorMessages, { role: "user", content: prompt }]);
       setLastFailedPrompt({ prompt, originalRequestId: requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
       setError({
         message: failure.message || "Network problem reaching Atlas. Try again.",
@@ -562,10 +1055,16 @@ export default function AtlasWorkspace() {
     } finally {
       if (current()) {
         if (attachmentTurn) attachmentOperation.current = null;
+        streamingRef.current = false;
         setStreaming(false);
+        if (!pendingHistorySave.current) {
+          void loadConversationHistory(accountId, () =>
+            historyAccount.current === accountId && historyRevision.current === historyAccountRevision,
+          true);
+        }
       }
     }
-  }, [accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, ensureActiveConversation, historyError, historyGuard, historyLoading, historyUserId, loadConversationHistory, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel, persistLocalConversationTurn]);
 
   const retry = useCallback(async () => {
     const retryAttempt = lastFailedPrompt;
@@ -637,13 +1136,24 @@ export default function AtlasWorkspace() {
       isFounder={isFounder}
       isBetaTester={isBetaTester}
       betaExpiresAt={betaExpiresAt}
-      recentMessages={historyMessages}
-      currentMessages={messages}
+      conversations={historyUserId === user.id ? conversations : []}
+      activeConversationId={historyUserId === user.id ? activeConversationId : null}
+      historyLoading={historyUserId !== user.id || historyLoading}
+      historyError={historyUserId === user.id ? historyError : null}
+      historySyncError={historyUserId === user.id ? historySyncError : null}
+      matchingConversationIds={historyUserId === user.id ? matchingConversationIds : null}
       activePanel={activePanel}
       onNewConversation={handleNewConversation}
+      onSelectConversation={(conversationId) => { void handleSelectConversation(conversationId); }}
+      onDeleteConversation={(conversationId) => { void handleDeleteConversation(conversationId); }}
+      onSearchChange={handleConversationSearch}
+      onRetryHistory={() => {
+        setHistoryError(null);
+        setHistorySyncError(null);
+        setHistoryRetry((retryCount) => retryCount + 1);
+      }}
       onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
       onOpenPanel={openContextPanel}
-      onUseMessage={preparePrompt}
       creditStatus={{
         available: atlasCredits.available,
         flexible: atlasCredits.flexible,
@@ -851,11 +1361,13 @@ export default function AtlasWorkspace() {
                   audioPilotUserId={import.meta.env.VITE_ATLAS_AUDIO_PILOT_ENABLED === "true" && visionEnabled && attachmentsEnabled ? user.id : undefined}
                   visionUnavailableReason={visionReleaseEnabled && composerMode === "ready" && !visionEnabled ? "Photo and video analysis is currently available to eligible adult learners aged 18 and over." : undefined}
                   accessChecking={composerMode === "rechecking"}
-                  messages={messages}
+                  messages={visibleMessages}
+                  transcriptLoading={transcriptLoading}
                   draft={draft}
                   onDraftChange={setDraft}
                   onSubmit={(files, vision) => {
-                    if (streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return false;
+                    if (streaming || studyFlowBusy || historySaveRetryAvailable || historyUserId !== user.id ||
+                        historyLoading || historyError || !controllerContext || accessLocked || workspaceCheckingAccess) return false;
                     if (vision && !visionEnabled) return false;
                     if (files?.length && !attachmentsEnabled) return false;
                     if ((files?.length || vision) && attachmentAccount.current !== controllerContext.userId) return false;
@@ -875,7 +1387,9 @@ export default function AtlasWorkspace() {
                   experienceTheme={experienceTheme}
                   focusMode={focusMode}
                   composerFocusKey={composerFocusKey}
-                  onRetry={lastFailedPrompt && !workspaceCheckingAccess ? retry : undefined}
+                  onRetry={historySaveRetryAvailable
+                    ? retryConversationSave
+                    : lastFailedPrompt && !workspaceCheckingAccess ? retry : undefined}
                 />
               )}
             </section>

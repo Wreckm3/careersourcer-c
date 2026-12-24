@@ -27,6 +27,9 @@ Atlas UI
   progress, applies goals, chooses recommendations, and builds the request.
 - `memoryService.ts` persists authenticated user memory in local storage and
   `public.atlas_memories`.
+- `conversationHistory.ts` and `conversationHistoryClient.ts` load and persist
+  complete authenticated transcripts in `public.atlas_conversations` and
+  `public.atlas_conversation_messages`, with user-scoped Realtime updates.
 - `goalEngine.ts` maps learner-stated goals to structured project prompts.
 - `projectPlanner.ts` initializes generic project roadmaps as milestones,
   tasks, resources, and completion state.
@@ -42,9 +45,14 @@ Atlas UI
 ## Persistence
 
 `public.atlas_memories` belongs to authenticated users and is protected by RLS.
-It stores current goal, project, milestone, completed foundations, conversation
-recency, strengths, weaknesses, interests, preferred difficulty, tier, and last
-active date.
+It stores current goal, project, milestone, completed foundations, recent
+conversation context, strengths, weaknesses, interests, preferred difficulty,
+tier, and last active date. It is not the canonical transcript store.
+
+Complete transcripts live in `public.atlas_conversations` and
+`public.atlas_conversation_messages`, both protected by owner-scoped RLS and
+published for Realtime. The previous rolling `recent_conversations` snapshot is
+imported once as a labelled legacy conversation when no saved transcript exists.
 
 The service writes local storage first, then cloud. This keeps Atlas usable if a
 cloud write fails and gives future server-side memory a stable replacement

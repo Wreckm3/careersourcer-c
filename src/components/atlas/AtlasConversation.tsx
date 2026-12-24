@@ -28,6 +28,7 @@ export interface AtlasConversationProps {
   errorCanUpgrade?: boolean;
   accessLocked: boolean;
   accessChecking?: boolean;
+  transcriptLoading?: boolean;
   mode?: AtlasResponseMode;
   mentorStyle?: MentorStyle;
   onMentorStyleChange?: (style: MentorStyle) => void;
@@ -211,6 +212,7 @@ export function AtlasConversation({
   errorCanUpgrade = false,
   accessLocked,
   accessChecking = false,
+  transcriptLoading = false,
   mentorStyle,
   onMentorStyleChange,
   mentorStylePersisted = true,
@@ -451,7 +453,11 @@ export function AtlasConversation({
     <section className="flex min-h-0 flex-1 flex-col" aria-label="Atlas conversation">
       <div ref={scrollRef} className="atlas-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <AnimatePresence initial={false} mode="popLayout">
-          {messages.length === 0 ? (
+          {messages.length === 0 && transcriptLoading ? (
+            <div role="status" className="mx-auto grid min-h-full max-w-3xl place-items-center px-5 py-8 text-sm text-atlas-muted">
+              Opening saved conversation…
+            </div>
+          ) : messages.length === 0 ? (
             <motion.div
               key="atlas-welcome"
               className="mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center px-5 py-8 text-center sm:px-8 sm:py-12"

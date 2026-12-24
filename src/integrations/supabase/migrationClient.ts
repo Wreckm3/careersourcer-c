@@ -22,6 +22,23 @@ type LocalEnums = {
 };
 
 type LocalTables = {
+  atlas_conversations: TableDefinition<{
+    id: string;
+    user_id: string;
+    title: string;
+    legacy_source: string | null;
+    created_at: string;
+    updated_at: string;
+  }, "id" | "user_id" | "title">;
+  atlas_conversation_messages: TableDefinition<{
+    id: string;
+    conversation_id: string;
+    user_id: string;
+    role: "user" | "assistant";
+    content: string;
+    idempotency_key: string;
+    created_at: string;
+  }, "conversation_id" | "user_id" | "role" | "content" | "idempotency_key">;
   learner_journals: TableDefinition<{
     user_id: string;
     entries: Json;
@@ -253,6 +270,10 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  import_atlas_legacy_conversation: {
+    Args: { _user_id: string; _messages: Json };
+    Returns: string | null;
+  };
   set_team_atlas_enabled: { Args: { _project_id: string; _enabled: boolean }; Returns: boolean };
   apply_to_team_recruitment: { Args: { _team_id: string; _role: string; _message: string }; Returns: string };
   atlas_my_operations: {

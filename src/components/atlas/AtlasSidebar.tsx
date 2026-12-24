@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   Plus,
   Search,
+  Trash2,
   UserRound,
   Users,
   Layers,
@@ -28,7 +29,7 @@ import {
   DialogDescription
 } from "@/components/ui/dialog";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
-import type { AtlasConversationMessage } from "@/lib/atlas/types";
+import type { AtlasSavedConversation } from "@/lib/atlas/conversationHistory";
 import type { AtlasWorkspacePanel } from "./workspaceTypes";
 
 interface AtlasSidebarProps {
@@ -40,13 +41,20 @@ interface AtlasSidebarProps {
   isFounder: boolean;
   isBetaTester: boolean;
   betaExpiresAt: string | null;
-  recentMessages: AtlasConversationMessage[];
-  currentMessages: AtlasConversationMessage[];
+  conversations: AtlasSavedConversation[];
+  activeConversationId: string | null;
+  historyLoading: boolean;
+  historyError: string | null;
+  historySyncError: string | null;
+  matchingConversationIds: string[] | null;
   activePanel: AtlasWorkspacePanel;
   onNewConversation: () => void;
+  onSelectConversation: (conversationId: string) => void;
+  onDeleteConversation: (conversationId: string) => void;
+  onSearchChange: (query: string) => void;
+  onRetryHistory: () => void;
   onToggleCollapsed: () => void;
   onOpenPanel: (panel: AtlasWorkspacePanel) => void;
-  onUseMessage: (message: string) => void;
   creditStatus?: {
     available: number;
     flexible: number;
@@ -66,31 +74,31 @@ export function AtlasSidebar({
   isFounder,
   isBetaTester,
   betaExpiresAt,
-  recentMessages,
-  currentMessages,
+  conversations,
+  activeConversationId,
+  historyLoading,
+  historyError,
+  historySyncError,
+  matchingConversationIds,
   activePanel,
   onNewConversation,
+  onSelectConversation,
+  onDeleteConversation,
+  onSearchChange,
+  onRetryHistory,
   onToggleCollapsed,
   onOpenPanel,
-  onUseMessage,
   creditStatus,
 }: AtlasSidebarProps) {
   const [search, setSearch] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
-  const prompts = useMemo(() => {
-    const seen = new Set<string>();
-    return [...recentMessages, ...currentMessages]
-      .filter((message) => message.role === "user" && message.content.trim())
-      .reverse()
-      .filter((message) => {
-        const key = message.content.trim();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .filter((message) => message.content.toLowerCase().includes(search.trim().toLowerCase()))
-      .slice(0, 12);
-  }, [currentMessages, recentMessages, search]);
+  const matchingConversations = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const messageMatches = matchingConversationIds ? new Set(matchingConversationIds) : null;
+    return conversations.filter((conversation) =>
+      !query || conversation.title.toLowerCase().includes(query) || Boolean(messageMatches?.has(conversation.id)),
+    );
+  }, [conversations, matchingConversationIds, search]);
 
   const navClass = (active: boolean) =>
     `w-full justify-start ${collapsed ? "px-0" : ""} ${active ? "bg-atlas-surface text-atlas-foreground" : "text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"}`;
@@ -291,33 +299,63 @@ export function AtlasSidebar({
         <section className="mt-4 flex min-h-[9rem] flex-1 flex-col px-3" aria-labelledby="atlas-history-title">
           <div className="mb-3 flex items-center gap-2 px-1">
             <MessageSquareText className="h-4 w-4 text-atlas-muted" />
-            <h2 id="atlas-history-title" className="text-xs font-medium text-atlas-muted">Recent prompts</h2>
+            <h2 id="atlas-history-title" className="text-xs font-medium text-atlas-muted">Conversations</h2>
           </div>
           <label className="relative mb-2 block">
-            <span className="sr-only">Search recent prompts</span>
+            <span className="sr-only">Search conversations and messages</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-atlas-muted" aria-hidden="true" />
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search messages"
+              onChange={(event) => {
+                setSearch(event.target.value);
+                onSearchChange(event.target.value);
+              }}
+              placeholder="Search conversations"
               className="h-9 border-atlas-border bg-atlas-background pl-9 text-sm text-atlas-foreground placeholder:text-atlas-muted focus-visible:ring-atlas-accent"
-              aria-label="Search recent prompts"
+              aria-label="Search conversations and messages"
             />
           </label>
           <div className="atlas-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pb-4">
-            {prompts.length > 0 ? prompts.map((message, index) => (
-              <Button
-                key={`${index}-${message.content}`}
-                type="button"
-                variant="ghost"
-                className="h-auto min-h-9 w-full justify-start whitespace-normal px-2 py-2 text-left text-xs leading-5 text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
-                onClick={() => onUseMessage(message.content)}
-                title={message.content}
-              >
-                <span className="line-clamp-2">{message.content}</span>
-              </Button>
+            {historySyncError && <p role="status" className="px-2 py-2 text-[11px] text-atlas-muted">{historySyncError}</p>}
+            {historyError ? (
+              <div role="alert" className="px-2 py-3 text-xs text-atlas-muted">
+                <p>{historyError}</p>
+                <Button type="button" variant="link" className="h-8 px-0 text-atlas-accent" onClick={onRetryHistory}>Retry history</Button>
+              </div>
+            ) : historyLoading ? (
+              <p role="status" className="px-2 py-3 text-xs text-atlas-muted">Loading conversations…</p>
+            ) : matchingConversations.length > 0 ? matchingConversations.map((conversation) => (
+              <div key={conversation.id} className={`group flex items-start gap-1 rounded-md ${activeConversationId === conversation.id ? "bg-atlas-surface" : ""}`}>
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 px-2 py-2 text-left text-xs text-atlas-muted hover:text-atlas-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent"
+                  onClick={() => onSelectConversation(conversation.id)}
+                  aria-current={activeConversationId === conversation.id ? "page" : undefined}
+                  title={conversation.title}
+                >
+                  <span className="block line-clamp-2 font-medium">{conversation.title}</span>
+                  <time className="mt-1 block text-[10px] opacity-75" dateTime={conversation.updated_at}>
+                    {new Date(conversation.updated_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                  </time>
+                </button>
+                <button
+                  type="button"
+                  className="mt-1 rounded p-1 text-atlas-muted opacity-70 hover:bg-atlas-background hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-atlas-accent"
+                  aria-label={`Delete conversation: ${conversation.title}`}
+                  title="Delete conversation"
+                  onClick={() => {
+                    if (window.confirm(`Delete "${conversation.title}" and all its messages? This cannot be undone.`)) {
+                      onDeleteConversation(conversation.id);
+                    }
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
             )) : (
-              <p className="px-2 py-3 text-xs text-atlas-muted">No recent prompts</p>
+              <p className="px-2 py-3 text-xs text-atlas-muted">
+                {search.trim() ? "No matching conversations" : "No saved conversations yet"}
+              </p>
             )}
           </div>
         </section>
