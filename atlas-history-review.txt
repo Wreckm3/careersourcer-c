@@ -1,0 +1,700 @@
+=== GIT STATE ===
+feature/atlas-cross-device-history
+ M docs/atlas-mentor-architecture.md
+ M package.json
+ M src/components/atlas/AtlasConversation.tsx
+ M src/components/atlas/AtlasSidebar.tsx
+ M src/integrations/supabase/migrationClient.ts
+ M src/lib/atlas/conversationHistory.ts
+ M src/pages/AtlasWorkspace.tsx
+?? atlas-history-review.txt
+?? src/lib/atlas/conversationHistoryClient.ts
+?? supabase/migrations/20261224000000_atlas_conversation_history.sql
+?? supabase/tests/atlas_conversation_history.test.sql
+?? tests/atlas-conversation-history.test.ts
+6ef294d Fix duplicate Atlas operation recovery
+
+========== supabase/migrations/20261224000000_atlas_conversation_history.sql ==========
+CREATE TABLE public.atlas_conversations (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  title text NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 160),
+  legacy_source text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT atlas_conversations_id_user_unique UNIQUE (id, user_id),
+  CONSTRAINT atlas_conversations_legacy_source_unique UNIQUE (user_id, legacy_source)
+);
+
+CREATE INDEX atlas_conversations_user_updated_idx
+  ON public.atlas_conversations (user_id, updated_at DESC, id DESC);
+
+CREATE TABLE public.atlas_conversation_messages (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  conversation_id uuid NOT NULL,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role text NOT NULL CHECK (role IN ('user', 'assistant')),
+  content text NOT NULL CHECK (char_length(content) <= 200000),
+  idempotency_key text NOT NULL CHECK (char_length(idempotency_key) BETWEEN 1 AND 160),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT atlas_conversation_messages_owner_fk
+    FOREIGN KEY (conversation_id, user_id)
+    REFERENCES public.atlas_conversations (id, user_id) ON DELETE CASCADE,
+  CONSTRAINT atlas_conversation_messages_idempotency_unique
+    UNIQUE (conversation_id, idempotency_key)
+);
+
+CREATE INDEX atlas_conversation_messages_user_idx
+  ON public.atlas_conversation_messages (user_id, conversation_id);
+CREATE INDEX atlas_conversation_messages_order_idx
+  ON public.atlas_conversation_messages (conversation_id, created_at, id);
+
+ALTER TABLE public.atlas_conversations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.atlas_conversation_messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.atlas_conversations REPLICA IDENTITY FULL;
+ALTER TABLE public.atlas_conversation_messages REPLICA IDENTITY FULL;
+
+REVOKE ALL ON public.atlas_conversations, public.atlas_conversation_messages FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.atlas_conversations TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.atlas_conversation_messages TO authenticated;
+GRANT ALL ON public.atlas_conversations, public.atlas_conversation_messages TO service_role;
+
+CREATE POLICY "Users select own Atlas conversations"
+  ON public.atlas_conversations FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+CREATE POLICY "Users insert own Atlas conversations"
+  ON public.atlas_conversations FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Users update own Atlas conversations"
+  ON public.atlas_conversations FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+CREATE POLICY "Users delete own Atlas conversations"
+  ON public.atlas_conversations FOR DELETE TO authenticated
+  USING (auth.uid() = user_id);
+
+CREATE POLICY "Users select own Atlas conversation messages"
+  ON public.atlas_conversation_messages FOR SELECT TO authenticated
+  USING (auth.uid() = user_id);
+CREATE POLICY "Users insert own Atlas conversation messages"
+  ON public.atlas_conversation_messages FOR INSERT TO authenticated
+  WITH CHECK (
+    auth.uid() = user_id
+    AND EXISTS (
+      SELECT 1 FROM public.atlas_conversations c
+      WHERE c.id = conversation_id AND c.user_id = auth.uid()
+    )
+  );
+CREATE POLICY "Users update own Atlas conversation messages"
+  ON public.atlas_conversation_messages FOR UPDATE TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (
+    auth.uid() = user_id
+    AND EXISTS (
+      SELECT 1 FROM public.atlas_conversations c
+      WHERE c.id = conversation_id AND c.user_id = auth.uid()
+    )
+  );
+CREATE POLICY "Users delete own Atlas conversation messages"
+  ON public.atlas_conversation_messages FOR DELETE TO authenticated
+  USING (
+    auth.uid() = user_id
+    AND EXISTS (
+      SELECT 1 FROM public.atlas_conversations c
+      WHERE c.id = conversation_id AND c.user_id = auth.uid()
+    )
+  );
+
+-- Serialize first-conversation creation with the one-time legacy import.
+CREATE FUNCTION public.lock_atlas_conversation_owner()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.user_id::text, 47712026));
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.lock_atlas_conversation_owner() FROM PUBLIC, anon, authenticated;
+
+CREATE TRIGGER atlas_conversations_lock_owner
+  BEFORE INSERT ON public.atlas_conversations
+  FOR EACH ROW EXECUTE FUNCTION public.lock_atlas_conversation_owner();
+
+CREATE FUNCTION public.set_atlas_conversation_updated_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  NEW.updated_at := clock_timestamp();
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.set_atlas_conversation_updated_at() FROM PUBLIC, anon, authenticated;
+
+CREATE TRIGGER atlas_conversations_set_updated_at
+  BEFORE UPDATE ON public.atlas_conversations
+  FOR EACH ROW EXECUTE FUNCTION public.set_atlas_conversation_updated_at();
+
+CREATE FUNCTION public.touch_atlas_conversation_after_message()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  UPDATE public.atlas_conversations
+  SET updated_at = clock_timestamp()
+  WHERE id = NEW.conversation_id AND user_id = NEW.user_id;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.touch_atlas_conversation_after_message() FROM PUBLIC, anon, authenticated;
+
+CREATE TRIGGER atlas_messages_touch_conversation
+  AFTER INSERT ON public.atlas_conversation_messages
+  FOR EACH ROW EXECUTE FUNCTION public.touch_atlas_conversation_after_message();
+
+CREATE FUNCTION public.import_atlas_legacy_conversation(_user_id uuid, _messages jsonb)
+RETURNS uuid
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_user_id uuid := auth.uid();
+  v_conversation_id uuid;
+  v_message jsonb;
+BEGIN
+  IF v_user_id IS NULL OR _user_id IS DISTINCT FROM v_user_id
+     OR jsonb_typeof(_messages) IS DISTINCT FROM 'array'
+     OR COALESCE(jsonb_array_length(_messages), 0) NOT BETWEEN 1 AND 16 THEN
+    RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_LEGACY_ATLAS_HISTORY';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(v_user_id::text, 47712026));
+
+  SELECT id INTO v_conversation_id
+  FROM public.atlas_conversations
+  WHERE user_id = v_user_id AND legacy_source = 'atlas_memories_recent_conversations';
+  IF FOUND THEN RETURN v_conversation_id; END IF;
+
+  IF EXISTS (SELECT 1 FROM public.atlas_conversations WHERE user_id = v_user_id) THEN
+    RETURN NULL;
+  END IF;
+
+  INSERT INTO public.atlas_conversations (id, user_id, title, legacy_source)
+  VALUES (
+    gen_random_uuid(),
+    v_user_id,
+    'Imported legacy Atlas history',
+    'atlas_memories_recent_conversations'
+  )
+  RETURNING id INTO v_conversation_id;
+
+  FOR v_message IN SELECT value FROM jsonb_array_elements(_messages)
+  LOOP
+    IF v_message->>'role' NOT IN ('user', 'assistant')
+       OR v_message->>'content' IS NULL
+       OR char_length(v_message->>'content') > 200000
+       OR v_message->>'idempotency_key' IS NULL
+       OR char_length(v_message->>'idempotency_key') NOT BETWEEN 1 AND 160 THEN
+      RAISE EXCEPTION USING ERRCODE = '22023', MESSAGE = 'INVALID_LEGACY_ATLAS_MESSAGE';
+    END IF;
+
+    INSERT INTO public.atlas_conversation_messages
+      (conversation_id, user_id, role, content, idempotency_key)
+    VALUES (
+      v_conversation_id,
+      v_user_id,
+      v_message->>'role',
+      v_message->>'content',
+      v_message->>'idempotency_key'
+    )
+    ON CONFLICT (conversation_id, idempotency_key) DO NOTHING;
+  END LOOP;
+
+  RETURN v_conversation_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.import_atlas_legacy_conversation(uuid, jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.import_atlas_legacy_conversation(uuid, jsonb) TO authenticated;
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    CREATE PUBLICATION supabase_realtime;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'atlas_conversations'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.atlas_conversations;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_publication_tables
+    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = 'atlas_conversation_messages'
+  ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.atlas_conversation_messages;
+  END IF;
+END;
+$$;
+
+========== src/lib/atlas/conversationHistoryClient.ts ==========
+import { supabaseWithLocalTypes as supabase } from "@/integrations/supabase/migrationClient";
+import type { Json } from "@/integrations/supabase/types";
+import {
+  createAtlasConversationHistoryService,
+  type AtlasConversationHistoryBackend,
+  type AtlasLegacyMessage,
+  type AtlasSavedConversation,
+  type AtlasSavedMessage,
+} from "./conversationHistory";
+
+export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversationHistoryBackend {
+  return {
+    async listConversations(userId) {
+      const conversations: AtlasSavedConversation[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+          .from("atlas_conversations")
+          .select("id,title,created_at,updated_at")
+          .eq("user_id", userId)
+          .order("updated_at", { ascending: false })
+          .order("id", { ascending: false })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        conversations.push(...data);
+        if (data.length < 1000) return conversations;
+      }
+    },
+
+    async loadMessages(userId, conversationId) {
+      const messages: AtlasSavedMessage[] = [];
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+          .from("atlas_conversation_messages")
+          .select("id,conversation_id,user_id,role,content,idempotency_key,created_at")
+          .eq("user_id", userId)
+          .eq("conversation_id", conversationId)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(offset, offset + 999);
+        if (error) throw error;
+        messages.push(...data);
+        if (data.length < 1000) return messages;
+      }
+    },
+
+    async createConversation(userId, id, title) {
+      const { data, error } = await supabase
+        .from("atlas_conversations")
+        .upsert({ id, user_id: userId, title: title.trim().slice(0, 160) || "New conversation" }, { onConflict: "id" })
+        .select("id,title,created_at,updated_at")
+        .single();
+      if (error) throw error;
+      return data;
+    },
+
+    async appendMessage(userId, conversationId, role, content, idempotencyKey) {
+      const { error } = await supabase
+        .from("atlas_conversation_messages")
+        .upsert({
+          id: crypto.randomUUID(),
+          conversation_id: conversationId,
+          user_id: userId,
+          role,
+          content,
+          idempotency_key: idempotencyKey,
+        }, { onConflict: "conversation_id,idempotency_key", ignoreDuplicates: true });
+      if (error) throw error;
+    },
+
+    async updateConversation(userId, conversationId, title) {
+      const { data, error } = await supabase
+        .from("atlas_conversations")
+        .update({ title: title.trim().slice(0, 160) || "New conversation" })
+        .eq("id", conversationId)
+        .eq("user_id", userId)
+        .select("id,title,created_at,updated_at")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("The conversation is no longer available for this account.");
+      return data;
+    },
+
+    async deleteConversation(userId, conversationId) {
+      const { data, error } = await supabase
+        .from("atlas_conversations")
+        .delete()
+        .eq("id", conversationId)
+        .eq("user_id", userId)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("The conversation is no longer available for this account.");
+    },
+
+    async searchMessages(userId, query) {
+      const escapedQuery = query.replace(/[\\%_]/g, (character) => `\\${character}`);
+      const matches = new Set<string>();
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+          .from("atlas_conversation_messages")
+          .select("conversation_id")
+          .eq("user_id", userId)
+          .ilike("content", `%${escapedQuery}%`)
+          .range(offset, offset + 999);
+        if (error) throw error;
+        for (const row of data) matches.add(row.conversation_id);
+        if (data.length < 1000) return [...matches];
+      }
+    },
+
+    async importLegacySnapshot(userId, messages: AtlasLegacyMessage[]) {
+      const payload: Json = messages.map(({ role, content, idempotency_key }) => ({
+        role, content, idempotency_key,
+      }));
+      const { data, error } = await supabase.rpc("import_atlas_legacy_conversation", {
+        _user_id: userId,
+        _messages: payload,
+      });
+      if (error) throw error;
+      return data;
+    },
+
+    subscribe(userId, onChange, onError) {
+      const channel = supabase
+        .channel(`atlas-history:${userId}`)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "atlas_conversations",
+          filter: `user_id=eq.${userId}`,
+        }, onChange)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "atlas_conversation_messages",
+          filter: `user_id=eq.${userId}`,
+        }, onChange)
+        .subscribe((status) => {
+          if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+            onError(new Error("Live conversation sync is unavailable. Changes will appear after refreshing history."));
+          }
+        });
+      return () => { void supabase.removeChannel(channel); };
+    },
+  };
+}
+
+export const atlasConversationHistory = createAtlasConversationHistoryService(
+  createSupabaseAtlasConversationHistoryBackend(),
+);
+
+========== src/lib/atlas/conversationHistory.ts ==========
+import type { AtlasConversationMessage } from "./types";
+import { atlasExperiencePlainText, splitAtlasExperience } from "./experience";
+
+export const MAX_ATLAS_REQUEST_MESSAGES = 12;
+
+export type AtlasConversationRole = "user" | "assistant";
+
+export interface AtlasSavedConversation {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AtlasSavedMessage {
+  id: string;
+  conversation_id: string;
+  user_id: string;
+  role: AtlasConversationRole;
+  content: string;
+  idempotency_key: string;
+  created_at: string;
+}
+
+export interface AtlasLegacyMessage {
+  role: AtlasConversationRole;
+  content: string;
+  idempotency_key: string;
+}
+
+export interface AtlasConversationHistoryBackend {
+  listConversations(userId: string): Promise<AtlasSavedConversation[]>;
+  loadMessages(userId: string, conversationId: string): Promise<AtlasSavedMessage[]>;
+  createConversation(userId: string, id: string, title: string): Promise<AtlasSavedConversation>;
+  appendMessage(userId: string, conversationId: string, role: AtlasConversationRole, content: string, idempotencyKey: string): Promise<void>;
+  updateConversation(userId: string, conversationId: string, title: string): Promise<AtlasSavedConversation>;
+  deleteConversation(userId: string, conversationId: string): Promise<void>;
+  searchMessages(userId: string, query: string): Promise<string[]>;
+  importLegacySnapshot(userId: string, messages: AtlasLegacyMessage[]): Promise<string | null>;
+  subscribe(userId: string, onChange: () => void, onError: (error: Error) => void): () => void;
+}
+
+export function createAtlasConversationHistoryService(backend: AtlasConversationHistoryBackend) {
+  return {
+    listConversations(userId: string) {
+      return backend.listConversations(userId);
+    },
+    loadMessages(userId: string, conversationId: string) {
+      return backend.loadMessages(userId, conversationId);
+    },
+    createConversation(userId: string, title: string, id: string = crypto.randomUUID()) {
+      return backend.createConversation(userId, id, title);
+    },
+    appendMessage(
+      userId: string,
+      conversationId: string,
+      role: AtlasConversationRole,
+      content: string,
+      idempotencyKey: string,
+    ) {
+      return backend.appendMessage(userId, conversationId, role, content, idempotencyKey);
+    },
+    updateConversation(userId: string, conversationId: string, title: string) {
+      return backend.updateConversation(userId, conversationId, title);
+    },
+    deleteConversation(userId: string, conversationId: string) {
+      return backend.deleteConversation(userId, conversationId);
+    },
+    searchMessages(userId: string, query: string) {
+      return backend.searchMessages(userId, query);
+    },
+    subscribe(userId: string, onChange: () => void, onError: (error: Error) => void) {
+      return backend.subscribe(userId, onChange, onError);
+    },
+    async importLegacySnapshot(userId: string, messages: { role: AtlasConversationRole; content: string }[]) {
+      const legacyMessages = messages.slice(0, 16).map((message, index) => ({
+        ...message,
+        idempotency_key: `legacy-recent-${index}`,
+      }));
+      if (legacyMessages.length === 0) return null;
+      return backend.importLegacySnapshot(userId, legacyMessages);
+    },
+  };
+}
+
+export function createAtlasConversationHistoryGuard() {
+  let userId: string | null = null;
+  let revision = 0;
+  return {
+    activate(nextUserId: string | null) {
+      userId = nextUserId;
+      revision++;
+    },
+    capture(expectedUserId: string) {
+      const ticket = revision;
+      return () => userId === expectedUserId && revision === ticket;
+    },
+  };
+}
+
+/**
+ * Keeps the UI's complete local history while constraining only the messages
+ * sent to the Edge Function. The function validates the same limit server-side.
+ */
+export function limitAtlasRequestMessages(
+  messages: AtlasConversationMessage[],
+): AtlasConversationMessage[] {
+  return messages.slice(-MAX_ATLAS_REQUEST_MESSAGES).map(message => {
+    if (message.role !== "assistant" || splitAtlasExperience(message.content).state === "none") return message;
+    return { ...message, content: atlasExperiencePlainText(message.content).slice(0, 2000) };
+  });
+}
+
+========== tests/atlas-conversation-history.test.ts ==========
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  createAtlasConversationHistoryGuard,
+  createAtlasConversationHistoryService,
+  type AtlasConversationHistoryBackend,
+  type AtlasConversationRole,
+  type AtlasLegacyMessage,
+  type AtlasSavedConversation,
+  type AtlasSavedMessage,
+} from "../src/lib/atlas/conversationHistory";
+
+class MemoryHistoryBackend implements AtlasConversationHistoryBackend {
+  conversations = new Map<string, AtlasSavedConversation & { user_id: string; legacy_source?: string }>();
+  messages: AtlasSavedMessage[] = [];
+  listeners = new Map<string, Set<() => void>>();
+  failNextAppend = false;
+  clock = Date.now();
+
+  timestamp() {
+    this.clock++;
+    return new Date(this.clock).toISOString();
+  }
+
+  async listConversations(userId: string) {
+    return [...this.conversations.values()]
+      .filter((conversation) => conversation.user_id === userId)
+      .sort((left, right) => right.updated_at.localeCompare(left.updated_at))
+      .map(({ id, title, created_at, updated_at }) => ({ id, title, created_at, updated_at }));
+  }
+
+  async loadMessages(userId: string, conversationId: string) {
+    return this.messages
+      .filter((message) => message.user_id === userId && message.conversation_id === conversationId)
+      .sort((left, right) => left.created_at.localeCompare(right.created_at));
+  }
+
+  async createConversation(userId: string, id: string, title: string) {
+    const existing = this.conversations.get(id);
+    if (existing && existing.user_id !== userId) throw new Error("duplicate");
+    const now = this.timestamp();
+    const conversation = existing ?? { id, user_id: userId, title, created_at: now, updated_at: now };
+    this.conversations.set(id, conversation);
+    return { id, title: conversation.title, created_at: conversation.created_at, updated_at: conversation.updated_at };
+  }
+
+  async appendMessage(userId: string, conversationId: string, role: AtlasConversationRole, content: string, idempotencyKey: string) {
+    if (this.failNextAppend) {
+      this.failNextAppend = false;
+      throw new Error("temporary save failure");
+    }
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation || conversation.user_id !== userId) throw new Error("not found");
+    if (!this.messages.some((message) => message.conversation_id === conversationId && message.idempotency_key === idempotencyKey)) {
+      this.messages.push({
+        id: `message-${this.messages.length}`,
+        conversation_id: conversationId,
+        user_id: userId,
+        role,
+        content,
+        idempotency_key: idempotencyKey,
+        created_at: this.timestamp(),
+      });
+    }
+    conversation.updated_at = this.timestamp();
+    this.emit(userId);
+  }
+
+  async updateConversation(userId: string, conversationId: string, title: string) {
+    const conversation = this.conversations.get(conversationId);
+    if (!conversation || conversation.user_id !== userId) throw new Error("not found");
+    conversation.title = title;
+    conversation.updated_at = this.timestamp();
+    return { id: conversation.id, title, created_at: conversation.created_at, updated_at: conversation.updated_at };
+  }
+
+  async deleteConversation(userId: string, conversationId: string) {
+    if (this.conversations.get(conversationId)?.user_id !== userId) throw new Error("not found");
+    this.conversations.delete(conversationId);
+    this.messages = this.messages.filter((message) => message.conversation_id !== conversationId);
+    this.emit(userId);
+  }
+
+  async searchMessages(userId: string, query: string) {
+    return [...new Set(this.messages
+      .filter((message) => message.user_id === userId && message.content.toLowerCase().includes(query.toLowerCase()))
+      .map((message) => message.conversation_id))];
+  }
+
+  async importLegacySnapshot(userId: string, messages: AtlasLegacyMessage[]) {
+    const existing = [...this.conversations.values()].find((conversation) =>
+      conversation.user_id === userId && conversation.legacy_source === "legacy",
+    );
+    if (existing) return existing.id;
+    if ([...this.conversations.values()].some((conversation) => conversation.user_id === userId)) return null;
+    const id = `legacy-${userId}`;
+    const now = this.timestamp();
+    this.conversations.set(id, {
+      id, user_id: userId, title: "Imported legacy Atlas history",
+      created_at: now, updated_at: now, legacy_source: "legacy",
+    });
+    for (const message of messages) {
+      await this.appendMessage(userId, id, message.role, message.content, message.idempotency_key);
+    }
+    return id;
+  }
+
+  subscribe(userId: string, onChange: () => void) {
+    const callbacks = this.listeners.get(userId) ?? new Set<() => void>();
+    callbacks.add(onChange);
+    this.listeners.set(userId, callbacks);
+    return () => callbacks.delete(onChange);
+  }
+
+  emit(userId: string) {
+    this.listeners.get(userId)?.forEach((listener) => listener());
+  }
+}
+
+test("Atlas history is account-scoped, ordered, idempotent, and preserves old conversations", async () => {
+  const backend = new MemoryHistoryBackend();
+  const history = createAtlasConversationHistoryService(backend);
+  const first = await history.createConversation("learner-a", "First", "conversation-a");
+  await history.appendMessage("learner-a", first.id, "user", "first", "prompt-1");
+  await history.appendMessage("learner-a", first.id, "assistant", "second", "reply-2");
+  await history.appendMessage("learner-a", first.id, "user", "first", "prompt-1");
+
+  const second = await history.createConversation("learner-a", "Second", "conversation-b");
+  assert.deepEqual((await history.listConversations("learner-a")).map(({ id }) => id), [second.id, first.id]);
+  assert.deepEqual((await history.loadMessages("learner-a", first.id)).map(({ content }) => content), ["first", "second"]);
+  assert.deepEqual(await history.listConversations("learner-b"), []);
+  assert.deepEqual(await history.loadMessages("learner-b", first.id), []);
+  assert.equal(backend.messages.length, 2);
+  assert.deepEqual(await history.searchMessages("learner-a", "second"), [first.id]);
+  const renamed = await history.updateConversation("learner-a", first.id, "Renamed first");
+  assert.equal(renamed.title, "Renamed first");
+
+  await history.deleteConversation("learner-a", second.id);
+  assert.deepEqual((await history.listConversations("learner-a")).map(({ id }) => id), [first.id]);
+});
+
+test("a failed history save can be retried with the same idempotency key", async () => {
+  const backend = new MemoryHistoryBackend();
+  const history = createAtlasConversationHistoryService(backend);
+  const conversation = await history.createConversation("learner-a", "Retry me", "conversation-a");
+  backend.failNextAppend = true;
+  await assert.rejects(history.appendMessage("learner-a", conversation.id, "user", "Keep this prompt", "stable-key"), /temporary save failure/);
+  await history.appendMessage("learner-a", conversation.id, "user", "Keep this prompt", "stable-key");
+  await history.appendMessage("learner-a", conversation.id, "user", "Keep this prompt", "stable-key");
+  assert.equal((await history.loadMessages("learner-a", conversation.id)).length, 1);
+});
+
+test("history subscriptions synchronize changes and stop after unsubscribe", async () => {
+  const backend = new MemoryHistoryBackend();
+  const history = createAtlasConversationHistoryService(backend);
+  const conversation = await history.createConversation("learner-a", "Live", "conversation-a");
+  let changes = 0;
+  const unsubscribe = history.subscribe("learner-a", () => { changes++; }, () => {});
+  await history.appendMessage("learner-a", conversation.id, "user", "cross-device update", "live-1");
+  assert.equal(changes, 1);
+  unsubscribe();
+  await history.appendMessage("learner-a", conversation.id, "assistant", "reply", "live-2");
+  assert.equal(changes, 1);
+});
+
+test("legacy snapshot migration is labelled, idempotent, and does not override saved history", async () => {
+  const backend = new MemoryHistoryBackend();
+  const history = createAtlasConversationHistoryService(backend);
+  const snapshot = [
+    { role: "user" as const, content: "Old prompt" },
+    { role: "assistant" as const, content: "Old reply" },
+  ];
+  const firstId = await history.importLegacySnapshot("learner-a", snapshot);
+  const secondId = await history.importLegacySnapshot("learner-a", snapshot);
+  assert.equal(firstId, secondId);
+  assert.equal((await history.listConversations("learner-a"))[0].title, "Imported legacy Atlas history");
+  assert.equal((await history.loadMessages("learner-a", firstId!)).length, 2);
+
+  await history.createConversation("learner-b", "Already has history", "existing");
+  assert.equal(await history.importLegacySnapshot("learner-b", snapshot), null);
+});
+
+test("account changes invalidate pending history reads", () => {
+  const guard = createAtlasConversationHistoryGuard();
+  guard.activate("learner-a");
+  const isCurrent = guard.capture("learner-a");
+  assert.equal(isCurrent(), true);
+  guard.activate("learner-b");
+  assert.equal(isCurrent(), false);
+});
