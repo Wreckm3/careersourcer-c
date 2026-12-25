@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(26);
 
 INSERT INTO auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -69,6 +69,11 @@ SELECT throws_ok(
   $$UPDATE public.atlas_conversation_messages SET content='Mutated message'
     WHERE conversation_id='af000000-0000-4000-8000-000000000011' AND idempotency_key='prompt-1'$$,
   '22023', 'ATLAS_MESSAGE_IMMUTABLE', 'an idempotent message cannot be mutated after creation'
+);
+SELECT throws_ok(
+  $$UPDATE public.atlas_conversation_messages SET created_at=clock_timestamp()
+    WHERE conversation_id='af000000-0000-4000-8000-000000000011' AND idempotency_key='prompt-1'$$,
+  '22023', 'ATLAS_MESSAGE_IMMUTABLE', 'message chronology cannot be mutated after creation'
 );
 SELECT throws_ok(
   $$INSERT INTO public.atlas_conversations(id,user_id,title)
