@@ -37,6 +37,7 @@ type LocalTables = {
     role: "user" | "assistant";
     content: string;
     idempotency_key: string;
+    payload_fingerprint: string;
     created_at: string;
   }, "conversation_id" | "user_id" | "role" | "content" | "idempotency_key">;
   learner_journals: TableDefinition<{
@@ -311,6 +312,10 @@ type LocalFunctions = {
   founder_analytics_allowed: {
     Args: Record<PropertyKey, never>;
     Returns: boolean;
+  };
+  append_atlas_conversation_message: {
+    Args: { _conversation_id: string; _role: "user" | "assistant"; _content: string; _idempotency_key: string };
+    Returns: LocalTables["atlas_conversation_messages"]["Row"];
   };
   founder_analytics_snapshot: {
     Args: { _offset?: number };

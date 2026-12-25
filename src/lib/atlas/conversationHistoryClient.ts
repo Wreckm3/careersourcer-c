@@ -7,6 +7,9 @@ import {
   type AtlasSavedConversation,
   type AtlasSavedMessage,
 } from "./conversationHistory";
+import { createAtlasConversationOutbox } from "./conversationOutbox";
+
+const outbox = createAtlasConversationOutbox();
 
 export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversationHistoryBackend {
   return {
@@ -54,17 +57,18 @@ export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversati
     },
 
     async appendMessage(userId, conversationId, role, content, idempotencyKey) {
-      const { error } = await supabase
-        .from("atlas_conversation_messages")
-        .upsert({
-          id: crypto.randomUUID(),
-          conversation_id: conversationId,
-          user_id: userId,
-          role,
-          content,
-          idempotency_key: idempotencyKey,
-        }, { onConflict: "conversation_id,idempotency_key", ignoreDuplicates: true });
+      // Queue before the request: a crash after send but before acknowledgement
+      // becomes a safe server-reconciled retry rather than a lost transcript.
+      let queued = true;
+      try { await outbox.put({ userId, conversationId, role, content, idempotencyKey }); } catch { queued = false; }
+      const { error } = await supabase.rpc("append_atlas_conversation_message", {
+        _conversation_id: conversationId,
+        _role: role,
+        _content: content,
+        _idempotency_key: idempotencyKey,
+      });
       if (error) throw error;
+      if (queued) await outbox.remove({ userId, conversationId, idempotencyKey });
     },
 
     async updateConversation(userId, conversationId, title) {
@@ -143,6 +147,30 @@ export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversati
       return () => { void supabase.removeChannel(channel); };
     },
   };
+}
+
+/** Replays only the authenticated account's durable writes. Server idempotency
+ * reconciles requests that reached the database before the browser crashed. */
+export async function recoverAtlasConversationOutbox(userId: string): Promise<number> {
+  const pending = await outbox.list(userId);
+  let recovered = 0;
+  for (const message of pending) {
+    if (message.nextAttemptAt > Date.now() || message.attempts >= 8) continue;
+    try {
+      const { error } = await supabase.rpc("append_atlas_conversation_message", {
+        _conversation_id: message.conversationId,
+        _role: message.role,
+        _content: message.content,
+        _idempotency_key: message.idempotencyKey,
+      });
+      if (error) throw error;
+      await outbox.remove(message);
+      recovered++;
+    } catch {
+      await outbox.defer(message);
+    }
+  }
+  return recovered;
 }
 
 export const atlasConversationHistory = createAtlasConversationHistoryService(

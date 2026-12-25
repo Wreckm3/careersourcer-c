@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(23);
+SELECT plan(24);
 
 INSERT INTO auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -59,6 +59,12 @@ INSERT INTO public.atlas_conversation_messages(conversation_id,user_id,role,cont
 VALUES('af000000-0000-4000-8000-000000000011',auth.uid(),'user','A saved prompt','prompt-1')
 ON CONFLICT (conversation_id,idempotency_key) DO NOTHING;
 SELECT is((SELECT count(*)::integer FROM public.atlas_conversation_messages), 1, 'duplicate idempotency key does not duplicate a message');
+SELECT throws_ok(
+  $$SELECT public.append_atlas_conversation_message(
+    'af000000-0000-4000-8000-000000000011', 'user', 'Different message', 'prompt-1'
+  )$$,
+  '22023', 'ATLAS_IDEMPOTENCY_PAYLOAD_CONFLICT', 'reused idempotency keys cannot silently discard different content'
+);
 SELECT throws_ok(
   $$INSERT INTO public.atlas_conversations(id,user_id,title)
     VALUES('af000000-0000-4000-8000-000000000012','af000000-0000-4000-8000-000000000002','Impersonated')$$,

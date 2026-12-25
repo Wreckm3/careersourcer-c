@@ -24,7 +24,7 @@ import { createAtlasRetryRequestId, createPendingAtlasRequests, type AtlasOperat
 import { loadAtlasOperationStatus, loadAtlasOperationStatuses } from "@/lib/atlas/operationStatusClient";
 import { canRetryAtlasOperation, createAtlasOperationInFlightGuard, createAtlasRecoveryGuard } from "@/lib/atlas/operationRecovery";
 import { createAtlasConversationHistoryGuard, type AtlasSavedConversation } from "@/lib/atlas/conversationHistory";
-import { atlasConversationHistory } from "@/lib/atlas/conversationHistoryClient";
+import { atlasConversationHistory, recoverAtlasConversationOutbox } from "@/lib/atlas/conversationHistoryClient";
 import { atlasComposerMode } from "@/lib/atlas/composerAccess";
 import type { AtlasConversationMessage, AtlasMemory, AtlasProject } from "@/lib/atlas/types";
 import { AtlasSidebar } from "@/components/atlas/AtlasSidebar";
@@ -408,6 +408,20 @@ export default function AtlasWorkspace() {
       unsubscribe();
     };
   }, [authLoading, historyGuard, historyRetry, loadConversationHistory, user?.id]);
+
+  // Reconcile durable writes after authentication. The account/revision check
+  // prevents a late recovery from changing a newly selected account's UI.
+  useEffect(() => {
+    const userId = user?.id;
+    if (!userId || authLoading) return;
+    let active = true;
+    void recoverAtlasConversationOutbox(userId).then((recovered) => {
+      if (active && recovered > 0) setHistoryRetry(count => count + 1);
+    }).catch(() => {
+      if (active) setHistorySyncError("Some saved messages are waiting for a connection and will retry when Atlas is reopened.");
+    });
+    return () => { active = false; };
+  }, [authLoading, user?.id]);
 
   const ensureActiveConversation = useCallback(async (userId: string, title: string, preferredId?: string) => {
     if (historyAccount.current !== userId) throw new Error("Your account changed before this conversation could be saved.");

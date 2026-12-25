@@ -51,7 +51,11 @@ class MemoryHistoryBackend implements AtlasConversationHistoryBackend {
     }
     const conversation = this.conversations.get(conversationId);
     if (!conversation || conversation.user_id !== userId) throw new Error("not found");
-    if (!this.messages.some((message) => message.conversation_id === conversationId && message.idempotency_key === idempotencyKey)) {
+    const duplicate = this.messages.find((message) => message.conversation_id === conversationId && message.idempotency_key === idempotencyKey);
+    if (duplicate && (duplicate.role !== role || duplicate.content !== content)) {
+      throw new Error("ATLAS_IDEMPOTENCY_PAYLOAD_CONFLICT");
+    }
+    if (!duplicate) {
       this.messages.push({
         id: `message-${this.messages.length}`,
         conversation_id: conversationId,
@@ -148,6 +152,18 @@ test("a failed history save can be retried with the same idempotency key", async
   await history.appendMessage("learner-a", conversation.id, "user", "Keep this prompt", "stable-key");
   await history.appendMessage("learner-a", conversation.id, "user", "Keep this prompt", "stable-key");
   assert.equal((await history.loadMessages("learner-a", conversation.id)).length, 1);
+});
+
+test("reusing an idempotency key for different content is rejected", async () => {
+  const backend = new MemoryHistoryBackend();
+  const history = createAtlasConversationHistoryService(backend);
+  const conversation = await history.createConversation("learner-a", "Conflict", "conversation-a");
+  await history.appendMessage("learner-a", conversation.id, "user", "Original", "stable-key");
+  await assert.rejects(
+    history.appendMessage("learner-a", conversation.id, "user", "Different", "stable-key"),
+    /ATLAS_IDEMPOTENCY_PAYLOAD_CONFLICT/,
+  );
+  assert.equal((await history.loadMessages("learner-a", conversation.id))[0].content, "Original");
 });
 
 test("history subscriptions synchronize changes and stop after unsubscribe", async () => {
