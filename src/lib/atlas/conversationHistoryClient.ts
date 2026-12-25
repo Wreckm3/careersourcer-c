@@ -140,6 +140,9 @@ export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversati
           filter: `user_id=eq.${userId}`,
         }, onChange)
         .subscribe((status) => {
+          // A successful re-subscription can follow missed Postgres events.
+          // Refresh from the server rather than treating realtime as truth.
+          if (status === "SUBSCRIBED") onChange();
           if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
             onError(new Error("Live conversation sync is unavailable. Changes will appear after refreshing history."));
           }
