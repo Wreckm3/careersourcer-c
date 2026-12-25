@@ -152,25 +152,33 @@ export function createSupabaseAtlasConversationHistoryBackend(): AtlasConversati
 /** Replays only the authenticated account's durable writes. Server idempotency
  * reconciles requests that reached the database before the browser crashed. */
 export async function recoverAtlasConversationOutbox(userId: string): Promise<number> {
-  const pending = await outbox.list(userId);
-  let recovered = 0;
-  for (const message of pending) {
-    if (message.nextAttemptAt > Date.now() || message.attempts >= 8) continue;
-    try {
-      const { error } = await supabase.rpc("append_atlas_conversation_message", {
-        _conversation_id: message.conversationId,
-        _role: message.role,
-        _content: message.content,
-        _idempotency_key: message.idempotencyKey,
-      });
-      if (error) throw error;
-      await outbox.remove(message);
-      recovered++;
-    } catch {
-      await outbox.defer(message);
+  const recover = async () => {
+    const pending = await outbox.list(userId);
+    let recovered = 0;
+    for (const message of pending) {
+      if (message.nextAttemptAt > Date.now() || message.attempts >= 8) continue;
+      try {
+        const { error } = await supabase.rpc("append_atlas_conversation_message", {
+          _conversation_id: message.conversationId,
+          _role: message.role,
+          _content: message.content,
+          _idempotency_key: message.idempotencyKey,
+        });
+        if (error) throw error;
+        await outbox.remove(message);
+        recovered++;
+      } catch {
+        await outbox.defer(message);
+      }
     }
+    return recovered;
+  };
+  // Coordinate recovery across browser tabs. The server also makes duplicate
+  // attempts safe, but the lock avoids competing retry/backoff updates.
+  if (typeof navigator !== "undefined" && navigator.locks) {
+    return navigator.locks.request(`atlas-conversation-outbox:${userId}`, recover);
   }
-  return recovered;
+  return recover();
 }
 
 export const atlasConversationHistory = createAtlasConversationHistoryService(

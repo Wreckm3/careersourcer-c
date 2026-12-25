@@ -8,6 +8,8 @@ export type AtlasPendingMessage = {
   idempotencyKey: string;
   attempts: number;
   nextAttemptAt: number;
+  leaseId?: string;
+  leaseExpiresAt?: number;
 };
 
 const DB_NAME = "careersourcer-atlas-history";
@@ -37,8 +39,12 @@ export function createAtlasConversationOutbox() {
     return new Promise<T>((resolve, reject) => {
       const transaction = db.transaction(STORE, mode);
       const request = action(transaction.objectStore(STORE));
-      request.onsuccess = () => resolve(request.result);
+      let result: T;
+      request.onsuccess = () => { result = request.result; };
       request.onerror = () => reject(request.error ?? new Error("Atlas outbox operation failed."));
+      transaction.oncomplete = () => resolve(result!);
+      transaction.onerror = () => reject(transaction.error ?? new Error("Atlas outbox transaction failed."));
+      transaction.onabort = () => reject(transaction.error ?? new Error("Atlas outbox transaction was aborted."));
     });
   };
   return {
