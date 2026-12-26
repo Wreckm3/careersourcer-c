@@ -22,6 +22,10 @@ type LocalEnums = {
 };
 
 type LocalTables = {
+  atlas_chat_turns: TableDefinition<{
+    user_id: string; chat_id: string; request_id: string; position: number;
+    prompt: string; answer: string | null;
+  }, "user_id" | "chat_id" | "request_id" | "prompt">;
   learner_journals: TableDefinition<{
     user_id: string;
     entries: Json;
@@ -253,6 +257,15 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  atlas_save_turn: {
+    Args: { _user_id: string; _chat_id: string; _request_id: string; _prompt: string; _answer: string | null };
+    Returns: undefined;
+  };
+  atlas_list_chats: {
+    Args: { _user_id: string };
+    Returns: { chat_id: string; title: string; turn_count: number }[];
+  };
+  atlas_recent_prompts: { Args: { _user_id: string; _prompt: string | null }; Returns: string[] };
   set_team_atlas_enabled: { Args: { _project_id: string; _enabled: boolean }; Returns: boolean };
   apply_to_team_recruitment: { Args: { _team_id: string; _role: string; _message: string }; Returns: string };
   atlas_my_operations: {

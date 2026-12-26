@@ -11,7 +11,10 @@ export function limitAtlasRequestMessages(
   messages: AtlasConversationMessage[],
 ): AtlasConversationMessage[] {
   return messages.slice(-MAX_ATLAS_REQUEST_MESSAGES).map(message => {
-    if (message.role !== "assistant" || splitAtlasExperience(message.content).state === "none") return message;
-    return { ...message, content: atlasExperiencePlainText(message.content).slice(0, 2000) };
+    if (message.role !== "assistant") return message;
+    // Keep full answers on screen. The transport limits each context message to 2,000 characters.
+    const content = splitAtlasExperience(message.content).state === "none"
+      ? message.content : atlasExperiencePlainText(message.content);
+    return { ...message, content: content.slice(0, 2000) };
   });
 }
