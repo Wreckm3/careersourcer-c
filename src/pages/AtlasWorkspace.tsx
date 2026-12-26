@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useLocation } from "react-router-dom";
 import { Focus, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useAtlasChats } from "@/hooks/useAtlasChats";
 import { useAtlasRecentPrompts } from "@/hooks/useAtlasRecentPrompts";
 import { useAuth } from "@/hooks/useAuth";
 import { useAtlasMentorStyle } from "@/hooks/useAtlasMentorStyle";
@@ -147,6 +148,9 @@ function AccountAtlasWorkspace() {
   const [focusMode, setFocusMode] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"navigation" | "context" | null>(null);
   const { prompts, syncFailed, sync: syncPrompts } = useAtlasRecentPrompts(user?.id, mobileDrawer === "navigation");
+  const [chatId, setChatId] = useState<string>(() => crypto.randomUUID());
+  const { chats, save: saveTurn, open: openChat, opening, loading: loadingChats, failed: chatFailed, refresh: refreshChats } =
+    useAtlasChats(user?.id, mobileDrawer === "navigation");
   const [activePanel, setActivePanel] = useState<AtlasWorkspacePanel>("learning");
   const [celebrationKey, setCelebrationKey] = useState<number | null>(null);
   const [studyProfile, setStudyProfile] = useState<AtlasStudyProfile>(emptyAtlasStudyProfile);
@@ -342,7 +346,7 @@ function AccountAtlasWorkspace() {
     }, "Your learner profile could not be saved.");
   }, [runStudyFlowOperation, studyFlowUserId]);
 
-  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string, chatRequest?: string) => {
+  const handleGenerateStudyFlow = useCallback(async (operation: "generate" | "revise", instruction: string, chatRequest?: string, chatRequestId?: string) => {
     if (!studyFlowBranchId || !studyFlowUserId || streaming) return;
     await runStudyFlowOperation(async current => {
       if (chatRequest && current()) {
@@ -355,10 +359,13 @@ function AccountAtlasWorkspace() {
       const result = await generateAtlasStudyFlow(operation, instruction, requestId);
       await pendingStudyFlow.current.complete(key, requestId);
       if (!current()) return;
+      if (chatRequest && chatRequestId) {
+        saveTurn({ chatId, requestId: chatRequestId, prompt: chatRequest, answer: result.message });
+      }
       setMessages(previous => [...previous, { role: "assistant", content: result.message }]);
       await refreshStudyFlow(current);
     }, "Atlas could not prepare a StudyFlow.", true);
-  }, [refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
+  }, [chatId, saveTurn, refreshStudyFlow, runStudyFlowOperation, streaming, studyFlowBranchId, studyFlowUserId]);
 
   const handleApproveStudyFlow = useCallback(async () => {
     if (!studyFlowBranchId) return;
@@ -469,18 +476,21 @@ function AccountAtlasWorkspace() {
     }
   }, []);
 
-  const handleNewConversation = useCallback(() => {
-    if (streaming) return;
+  const switchConversation = async (id?: string) => {
+    if (streaming || studyFlowBusy || opening) return;
+    const restored = id ? await openChat(id) : [];
+    if (!restored) return;
+    setChatId(id ?? crypto.randomUUID());
     if (messages.length > 0) {
       setArchivedMessages((previous) => [...previous, ...messages].slice(-32));
     }
-    setMessages([]);
+    setMessages(restored);
     setAttachmentReset(n => n + 1);
     setDraft("");
     setError(null);
     setLastFailedPrompt(null);
     setMobileDrawer(null);
-  }, [messages, streaming]);
+  };
 
   const send = useCallback(async (input: string, retryAttempt?: typeof lastFailedPrompt, selectedFiles?: AtlasTextAttachment[], selectedVision?: AtlasVisualReference) => {
     const files = retryAttempt?.textAttachments ?? selectedFiles;
@@ -489,10 +499,12 @@ function AccountAtlasWorkspace() {
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
     const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
-    if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
+    if (!trimmed || opening || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
-    // Save submitted text only, never attachments, generated placeholders or replies.
+    // Save only the displayed text. Extracted files and visual references stay transient.
+    const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
+    saveTurn({ chatId, requestId, prompt: trimmed });
     if (rawInput.trim()) syncPrompts(rawInput);
     const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
@@ -503,18 +515,19 @@ function AccountAtlasWorkspace() {
         return;
       }
       if (studyFlow?.proposed_roadmap) {
-        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: "You already have a saved proposal. Review it in Learning path before requesting another. Your approved roadmap has not changed." }]);
+        const answer = "You already have a saved proposal. Review it in Learning path before requesting another. Your approved roadmap has not changed.";
+        saveTurn({ chatId, requestId, prompt: trimmed, answer });
+        setMessages(previous => [...previous, { role: "user", content: trimmed }, { role: "assistant", content: answer }]);
         setDraft("");
         return;
       }
       setError(null);
       setLastFailedPrompt(null);
-      await handleGenerateStudyFlow(studyFlow?.active_roadmap ? "revise" : "generate", trimmed, trimmed);
+      await handleGenerateStudyFlow(studyFlow?.active_roadmap ? "revise" : "generate", trimmed, trimmed, requestId);
       return;
     }
 
     const prompt = retryAttempt?.prompt ?? trimmed;
-    const requestId = retryAttempt?.requestId ?? crypto.randomUUID();
     const priorMessages = retryAttempt?.messages ?? messages;
     const accountId = controllerContext.userId;
     const attachmentTurn = Boolean(files?.length || vision);
@@ -539,6 +552,7 @@ function AccountAtlasWorkspace() {
       }, attachmentTurn ? accountId : undefined);
 
       if (!current()) return;
+      saveTurn({ chatId, requestId, prompt, answer });
       await controller.recordAssistantReply(plan, answer);
       if (!current()) return;
       await refreshAtlasCredits();
@@ -558,7 +572,7 @@ function AccountAtlasWorkspace() {
         setStreaming(false);
       }
     }
-  }, [syncPrompts, accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [chatId, saveTurn, opening, syncPrompts, accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -588,13 +602,18 @@ function AccountAtlasWorkspace() {
       betaExpiresAt={betaExpiresAt}
       recentMessages={historyMessages}
       syncedPrompts={prompts}
-      historySyncFailed={syncFailed}
-      onRetryHistory={() => syncPrompts()}
+      historySyncFailed={syncFailed || chatFailed}
+      onRetryHistory={() => { syncPrompts(); refreshChats(); }}
+      chats={chats}
+      activeChatId={chatId}
+      chatBusy={opening || streaming || studyFlowBusy}
+      loadingChats={loadingChats}
+      onOpenChat={id => void switchConversation(id)}
       currentMessages={messages}
       activePanel={activePanel}
-      onNewConversation={handleNewConversation}
+      onNewConversation={() => void switchConversation()}
       onToggleCollapsed={() => {
-        if (sidebarCollapsed) syncPrompts();
+        if (sidebarCollapsed) { syncPrompts(); refreshChats(); }
         setSidebarCollapsed(collapsed => !collapsed);
       }}
       onOpenPanel={openContextPanel}
@@ -631,7 +650,7 @@ function AccountAtlasWorkspace() {
           {studyFlowReady && user && learningTrack && canShowCurriculumMastery({
             enabled: import.meta.env.VITE_ATLAS_LEARNING_PILOT_ENABLED === "true" && import.meta.env.VITE_ATLAS_CURRICULUM_MASTERY_ENABLED === "true",
             access: learningPilotAccess, userId: user.id, branchId: branchData?.branch.id ?? null,
-            track: learningTrack, busy: studyFlowBusy || studyFlowLoading || streaming, error: studyFlowError,
+            track: learningTrack, busy: opening || studyFlowBusy || studyFlowLoading || streaming, error: studyFlowError,
           }) && (
             <AtlasCurriculumMastery key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${studyFlow?.revision ?? 0}`} userId={user.id} track={learningTrack} />
           )}
@@ -647,7 +666,7 @@ function AccountAtlasWorkspace() {
             flow={studyFlow}
             evidence={studyEvidence}
             assessments={studyAssessments}
-            busy={studyFlowBusy || studyFlowLoading || streaming}
+            busy={opening || studyFlowBusy || studyFlowLoading || streaming}
             error={studyFlowError}
             onSaveProfile={(profile) => void handleSaveStudyProfile(profile)}
             onGenerate={(operation, instruction) => void handleGenerateStudyFlow(operation, instruction)}
@@ -787,7 +806,12 @@ function AccountAtlasWorkspace() {
           />}
 
           <div className="flex min-h-0 flex-1">
-            <section className="flex min-h-0 min-w-0 flex-1">
+            <section className="relative flex min-h-0 min-w-0 flex-1" aria-busy={opening}>
+              {opening && (
+                <div role="status" className="absolute inset-0 z-20 grid place-items-center bg-atlas-background/90 text-sm text-atlas-muted">
+                  Opening conversation…
+                </div>
+              )}
               {composerMode === "loading" ? (
                 <div className="grid h-full w-full place-items-center" aria-live="polite">
                   <div className="h-16 w-16 animate-pulse rounded-full border border-atlas-border bg-atlas-surface" aria-label="Loading Atlas workspace" />
@@ -814,7 +838,7 @@ function AccountAtlasWorkspace() {
                   draft={draft}
                   onDraftChange={setDraft}
                   onSubmit={(files, vision) => {
-                    if (streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return false;
+                    if (opening || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return false;
                     if (vision && !visionEnabled) return false;
                     if (files?.length && !attachmentsEnabled) return false;
                     if ((files?.length || vision) && attachmentAccount.current !== controllerContext.userId) return false;

@@ -28,6 +28,7 @@ import {
   DialogDescription
 } from "@/components/ui/dialog";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
+import type { ChatSummary } from "@/hooks/useAtlasChats";
 import type { AtlasConversationMessage } from "@/lib/atlas/types";
 import type { AtlasWorkspacePanel } from "./workspaceTypes";
 
@@ -40,6 +41,11 @@ interface AtlasSidebarProps {
   isFounder: boolean;
   isBetaTester: boolean;
   betaExpiresAt: string | null;
+  chats: ChatSummary[];
+  activeChatId: string;
+  chatBusy: boolean;
+  loadingChats: boolean;
+  onOpenChat: (id: string) => void;
   recentMessages: AtlasConversationMessage[];
   syncedPrompts: string[];
   historySyncFailed: boolean;
@@ -69,6 +75,7 @@ export function AtlasSidebar({
   isFounder,
   isBetaTester,
   betaExpiresAt,
+  chats, activeChatId, chatBusy, loadingChats, onOpenChat,
   recentMessages,
   syncedPrompts,
   historySyncFailed,
@@ -81,7 +88,10 @@ export function AtlasSidebar({
   onUseMessage,
   creditStatus,
 }: AtlasSidebarProps) {
+  const [showChats, setShowChats] = useState(true);
   const [search, setSearch] = useState("");
+  const matchingChats = chats.filter(chat => chat.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const searchLabel = showChats ? "Search chat titles" : "Search recent prompts";
   const [copyStatus, setCopyStatus] = useState("");
   const prompts = useMemo(() => {
     const seen = new Set<string>();
@@ -128,6 +138,7 @@ export function AtlasSidebar({
       <div className={`shrink-0 py-4 ${collapsed ? "px-2" : "px-3"}`}>
         <Button
           type="button"
+          disabled={chatBusy}
           onClick={onNewConversation}
           className={`h-10 w-full bg-atlas-accent text-atlas-button-foreground hover:bg-atlas-accent/90 ${collapsed ? "px-0" : "justify-start"}`}
           aria-label="New conversation"
@@ -298,32 +309,54 @@ export function AtlasSidebar({
         <section className="mt-4 flex min-h-[9rem] flex-1 flex-col px-3" aria-labelledby="atlas-history-title">
           <div className="mb-3 flex items-center gap-2 px-1">
             <MessageSquareText className="h-4 w-4 text-atlas-muted" />
-            <h2 id="atlas-history-title" className="text-xs font-medium text-atlas-muted">Recent prompts</h2>
+            <h2 id="atlas-history-title" className="sr-only">Atlas history</h2>
+            {["Chats", "Prompts"].map(label => (
+              <button key={label} type="button" aria-pressed={showChats === (label === "Chats")}
+                className="rounded-md px-2 py-1 text-xs font-medium text-atlas-muted aria-pressed:bg-atlas-surface aria-pressed:text-atlas-foreground"
+                onClick={() => { setShowChats(label === "Chats"); setSearch(""); }}>
+                {label}
+              </button>
+            ))}
           </div>
           {historySyncFailed && (
             <p role="status" className="mb-2 px-1 text-xs text-atlas-muted">
-              Recent prompts couldn’t sync.{" "}
+              History couldn’t sync.{" "}
               <button type="button" className="underline" onClick={onRetryHistory}>Retry</button>
             </p>
           )}
           <label className="relative mb-2 block">
-            <span className="sr-only">Search recent prompts</span>
+            <span className="sr-only">{searchLabel}</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-atlas-muted" aria-hidden="true" />
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search messages"
+              placeholder={searchLabel}
               className="h-9 border-atlas-border bg-atlas-background pl-9 text-sm text-atlas-foreground placeholder:text-atlas-muted focus-visible:ring-atlas-accent"
-              aria-label="Search recent prompts"
+              aria-label={searchLabel}
             />
           </label>
           <div className="atlas-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pb-4">
-            {prompts.length > 0 ? prompts.map((message, index) => (
+            {showChats ? matchingChats.length ? matchingChats.map(chat => (
+              <Button key={chat.chat_id} variant="ghost" type="button"
+                disabled={chatBusy}
+                aria-current={chat.chat_id === activeChatId ? "true" : undefined}
+                onClick={() => onOpenChat(chat.chat_id)}
+                title={chat.title}
+                className="h-auto min-h-10 w-full items-start justify-start gap-2 whitespace-normal px-2 py-2 text-left text-xs text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground aria-[current=true]:bg-atlas-surface aria-[current=true]:text-atlas-foreground">
+                <span className="line-clamp-2 min-w-0 flex-1 break-words">{chat.title}</span>
+                <span className="shrink-0 text-[10px]">{chat.turn_count} {chat.turn_count === 1 ? "turn" : "turns"}</span>
+              </Button>
+            )) : (
+              <p className="px-2 py-3 text-xs text-atlas-muted" role="status">
+                {loadingChats ? "Loading chats…" : search ? "No matching chats" : historySyncFailed ? "Chats unavailable" : "Your conversations will appear here."}
+              </p>
+            ) : prompts.length > 0 ? prompts.map((message, index) => (
               <Button
                 key={`${index}-${message.content}`}
                 type="button"
                 variant="ghost"
                 className="h-auto min-h-9 w-full justify-start whitespace-normal px-2 py-2 text-left text-xs leading-5 text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"
+                disabled={chatBusy}
                 onClick={() => onUseMessage(message.content)}
                 title={message.content}
               >
