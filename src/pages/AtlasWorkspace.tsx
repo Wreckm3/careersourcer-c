@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useLocation } from "react-router-dom";
 import { Focus, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useAtlasRecentPrompts } from "@/hooks/useAtlasRecentPrompts";
 import { useAuth } from "@/hooks/useAuth";
 import { useAtlasMentorStyle } from "@/hooks/useAtlasMentorStyle";
 import { useProgress } from "@/hooks/useProgress";
@@ -76,6 +77,12 @@ function toWorkspaceProject(project: AtlasProject | null): AtlasWorkspaceProject
 }
 
 export default function AtlasWorkspace() {
+  const { user } = useAuth();
+  // Reset messages, draft, pending sync and sidebar state on account changes.
+  return <AccountAtlasWorkspace key={user?.id ?? "signed-out"} />;
+}
+
+function AccountAtlasWorkspace() {
   const location = useLocation();
   const { user, session, loading: authLoading } = useAuth();
   const sessionToken = session?.access_token ?? null;
@@ -139,6 +146,7 @@ export default function AtlasWorkspace() {
   const [contextOpen, setContextOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [mobileDrawer, setMobileDrawer] = useState<"navigation" | "context" | null>(null);
+  const { prompts, syncFailed, sync: syncPrompts } = useAtlasRecentPrompts(user?.id, mobileDrawer === "navigation");
   const [activePanel, setActivePanel] = useState<AtlasWorkspacePanel>("learning");
   const [celebrationKey, setCelebrationKey] = useState<number | null>(null);
   const [studyProfile, setStudyProfile] = useState<AtlasStudyProfile>(emptyAtlasStudyProfile);
@@ -484,6 +492,8 @@ export default function AtlasWorkspace() {
     if (!trimmed || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
+    // Save submitted text only, never attachments, generated placeholders or replies.
+    if (rawInput.trim()) syncPrompts(rawInput);
     const requestedRoadmap = !retryAttempt && !files?.length && !vision ? roadmapRequest(trimmed) : null;
     if (requestedRoadmap && studyFlowBranchId) {
       openContextPanel("learning");
@@ -548,7 +558,7 @@ export default function AtlasWorkspace() {
         setStreaming(false);
       }
     }
-  }, [accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
+  }, [syncPrompts, accessLocked, workspaceCheckingAccess, refreshAtlasCredits, controller, controllerContext, messages, streaming, mentorStyle, mentorStyleEnabled, experienceEnabled, attachmentsEnabled, visionEnabled, studyFlowBusy, studyFlowBranchId, studyFlowReady, studyFlowError, studyFlow, handleGenerateStudyFlow, openContextPanel]);
 
   const retry = useCallback(() => {
     if (lastFailedPrompt) void send(lastFailedPrompt.prompt, lastFailedPrompt);
@@ -577,10 +587,16 @@ export default function AtlasWorkspace() {
       isBetaTester={isBetaTester}
       betaExpiresAt={betaExpiresAt}
       recentMessages={historyMessages}
+      syncedPrompts={prompts}
+      historySyncFailed={syncFailed}
+      onRetryHistory={() => syncPrompts()}
       currentMessages={messages}
       activePanel={activePanel}
       onNewConversation={handleNewConversation}
-      onToggleCollapsed={() => setSidebarCollapsed((collapsed) => !collapsed)}
+      onToggleCollapsed={() => {
+        if (sidebarCollapsed) syncPrompts();
+        setSidebarCollapsed(collapsed => !collapsed);
+      }}
       onOpenPanel={openContextPanel}
       onUseMessage={preparePrompt}
       creditStatus={{

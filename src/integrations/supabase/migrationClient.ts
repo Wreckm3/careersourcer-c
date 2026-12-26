@@ -253,6 +253,7 @@ type LocalTables = {
 };
 
 type LocalFunctions = {
+  atlas_recent_prompts: { Args: { _user_id: string; _prompt: string | null }; Returns: string[] };
   set_team_atlas_enabled: { Args: { _project_id: string; _enabled: boolean }; Returns: boolean };
   apply_to_team_recruitment: { Args: { _team_id: string; _role: string; _message: string }; Returns: string };
   atlas_my_operations: {

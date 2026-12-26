@@ -41,6 +41,9 @@ interface AtlasSidebarProps {
   isBetaTester: boolean;
   betaExpiresAt: string | null;
   recentMessages: AtlasConversationMessage[];
+  syncedPrompts: string[];
+  historySyncFailed: boolean;
+  onRetryHistory: () => void;
   currentMessages: AtlasConversationMessage[];
   activePanel: AtlasWorkspacePanel;
   onNewConversation: () => void;
@@ -67,6 +70,9 @@ export function AtlasSidebar({
   isBetaTester,
   betaExpiresAt,
   recentMessages,
+  syncedPrompts,
+  historySyncFailed,
+  onRetryHistory,
   currentMessages,
   activePanel,
   onNewConversation,
@@ -79,9 +85,10 @@ export function AtlasSidebar({
   const [copyStatus, setCopyStatus] = useState("");
   const prompts = useMemo(() => {
     const seen = new Set<string>();
-    return [...recentMessages, ...currentMessages]
+    const local = [...recentMessages, ...currentMessages]
       .filter((message) => message.role === "user" && message.content.trim())
-      .reverse()
+      .reverse();
+    return [...syncedPrompts.map(content => ({ role: "user" as const, content })), ...local]
       .filter((message) => {
         const key = message.content.trim();
         if (seen.has(key)) return false;
@@ -89,8 +96,8 @@ export function AtlasSidebar({
         return true;
       })
       .filter((message) => message.content.toLowerCase().includes(search.trim().toLowerCase()))
-      .slice(0, 12);
-  }, [currentMessages, recentMessages, search]);
+      .slice(0, 50);
+  }, [currentMessages, recentMessages, search, syncedPrompts]);
 
   const navClass = (active: boolean) =>
     `w-full justify-start ${collapsed ? "px-0" : ""} ${active ? "bg-atlas-surface text-atlas-foreground" : "text-atlas-muted hover:bg-atlas-surface hover:text-atlas-foreground"}`;
@@ -293,6 +300,12 @@ export function AtlasSidebar({
             <MessageSquareText className="h-4 w-4 text-atlas-muted" />
             <h2 id="atlas-history-title" className="text-xs font-medium text-atlas-muted">Recent prompts</h2>
           </div>
+          {historySyncFailed && (
+            <p role="status" className="mb-2 px-1 text-xs text-atlas-muted">
+              Recent prompts couldn’t sync.{" "}
+              <button type="button" className="underline" onClick={onRetryHistory}>Retry</button>
+            </p>
+          )}
           <label className="relative mb-2 block">
             <span className="sr-only">Search recent prompts</span>
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-atlas-muted" aria-hidden="true" />
