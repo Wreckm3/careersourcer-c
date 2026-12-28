@@ -86,6 +86,7 @@ export const PLANS: Record<Tier, TierPlan> = {
       "More room for Atlas to use project context",
       "Career and collaboration strategy",
       "Project portfolio planning",
+      "Client research, proposal prompts and outreach tracking",
       "Future opportunities and team intelligence when available",
     ],
   },

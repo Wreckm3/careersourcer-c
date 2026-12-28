@@ -52,6 +52,7 @@ import {
 } from "@/lib/atlas/studyFlow";
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { roadmapRequest } from "@/lib/atlas/nativeLearning";
+import { AtlasProspects } from "@/components/atlas/AtlasProspects";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
 import { AtlasLearningTrack } from "@/components/atlas/AtlasLearningTrack";
@@ -644,6 +645,18 @@ function AccountAtlasWorkspace() {
     <section aria-label="Learning resources in Atlas" className="min-w-0">
       <div className="w-full min-w-0 space-y-4">
         <div className="min-w-0 space-y-6 break-words">
+          {user && !atlasTierLoading && atlasTier === "elite" && (
+            <AtlasProspects
+              key={user.id}
+              userId={user.id}
+              onPrompt={preparePrompt}
+              search={async query => {
+                const { data, error } = await supabase.functions.invoke("atlas-prospects", { body: query });
+                if (error || !Array.isArray(data?.results)) throw new Error("Prospect search unavailable");
+                return data;
+              }}
+            />
+          )}
           {user && learningTrack && learningPilotAccess !== "hidden" && (
             <AtlasLearningTrack key={`${user.id}:${learningTrack.branchId}:${learningTrack.version}:${learningPilotAccess}`} track={learningTrack} access={learningPilotAccess} />
           )}
