@@ -796,6 +796,15 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           : parsed.data.messages.map((m) => ({ role: m.role, content: m.content }));
     }
     const latestYouTubeMessage = parsed.data.messages.at(-1);
+    if (parsed.data.feature === "mentorship" && !operation && !teamTaskContext && !parsed.data.teamProjectMessageId &&
+        latestYouTubeMessage?.role === "user" && /\b(capital|budget|profit\w*|business|sell\w*|earn\w*|moneti[zs]\w*|startup|pricing|side hustle|biashara|mtaji|faida)\b/i.test(latestYouTubeMessage.content)) {
+      instructions += "\nAcross any career path, when launching a product or service, suggest a specific no-spend demand test and reuse existing assets before buying. Preserve required safety, quality and licensing costs. Never invent local prices or guarantee sales or profits.";
+      if (entitlements.tier === "elite") {
+        instructions += " For financial scenarios, use Learning > Start with less. Ask for missing inputs. Compare the least upfront cash for a profitable batch and the highest feasible estimated pre-tax profit. Respect the user's demand, capacity and cash limits. Deposits are part of sales, never extra revenue. Show downside and a concrete next step.";
+      } else if (entitlements.tier === "professional") {
+        instructions += " Point to Learning > Start with less for break-even when useful. Explain fixed costs and contribution per order.";
+      }
+    }
     if (parsed.data.feature === "mentorship" && !operation && !teamTaskContext && !parsed.data.teamProjectMessageId && latestYouTubeMessage?.role === "user" && (findYouTubeVideoIds(latestYouTubeMessage.content).length > 0 || parsed.data.textAttachments?.some(file => /^youtube-[A-Za-z0-9_-]{11}\.txt$/.test(file.name)))) {
       instructions += "\n\n" + ATLAS_YOUTUBE_GUIDANCE;
     }
