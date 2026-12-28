@@ -1,21 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import { buildAtlasConversationInstructions, ATLAS_EXPERIENCE_V1_GUIDANCE } from "../supabase/functions/_shared/atlas/mentorProactivity.ts";
+import { buildAtlasConversationInstructions, ATLAS_EXPERIENCE_V1_GUIDANCE, EXPLICIT_CHALLENGE_QUIZ_GUIDANCE } from "../supabase/functions/_shared/atlas/mentorProactivity.ts";
 import { limitAtlasRequestMessages } from "../src/lib/atlas/conversationHistory.ts";
 const read = (path: string) => readFileSync(path, "utf8");
 test("activity prompt is opt-in and mentorship-only", () => {
   for (const level of ["guide", "lite", "smart", "pro"]) {
     const old = buildAtlasConversationInstructions(level, {}, null, "mentorship", "");
     const fresh = buildAtlasConversationInstructions(level, {}, null, "mentorship", "", true);
-    assert.equal(fresh.replace(ATLAS_EXPERIENCE_V1_GUIDANCE+"\n\n", ""), old);
+    assert.equal(fresh.replace(ATLAS_EXPERIENCE_V1_GUIDANCE+"\n\n", "").replace(EXPLICIT_CHALLENGE_QUIZ_GUIDANCE+"\n\n", ""), old);
     assert.equal(fresh.split(ATLAS_EXPERIENCE_V1_GUIDANCE).length, 2);
+    assert.equal(fresh.split(EXPLICIT_CHALLENGE_QUIZ_GUIDANCE).length, 2);
     assert.ok(fresh.indexOf(ATLAS_EXPERIENCE_V1_GUIDANCE) > fresh.indexOf("Every answer ends with"));
+    assert.ok(fresh.indexOf(EXPLICIT_CHALLENGE_QUIZ_GUIDANCE) > fresh.indexOf(ATLAS_EXPERIENCE_V1_GUIDANCE));
     assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /next action and time estimate must end the readable prose/);
     assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /automatically, even if the learner did not ask/);
     assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /mindmap for skill relationships/);
+    assert.match(EXPLICIT_CHALLENGE_QUIZ_GUIDANCE, /explicitly asks to be challenged or tested/);
     assert.match(ATLAS_EXPERIENCE_V1_GUIDANCE, /Respect plain-text requests/);
     assert.doesNotMatch(buildAtlasConversationInstructions(level, {}, null, "team", "", true), /atlas-experience/);
+    assert.ok(!buildAtlasConversationInstructions(level, {}, null, "team", "", true).includes(EXPLICIT_CHALLENGE_QUIZ_GUIDANCE));
   }
 });
 test("assistant card history stays readable and bounded; user messages remain unchanged", () => {
