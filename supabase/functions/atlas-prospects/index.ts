@@ -1,5 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.106.1";
 import { mayUseAtlasAccount } from "../_shared/atlas/ageEligibility.ts";
+import { plan } from "./planner.ts";
+import { resolveAtlasEntitlements } from "../_shared/atlas/entitlements.ts";
 import { authorized, discover, fromSearch, validate } from "./core.ts";
 
 Deno.serve(async req => {
@@ -25,10 +27,18 @@ Deno.serve(async req => {
       db.rpc("get_age_eligibility"), db.rpc("atlas_can_generate"),
     ]);
     if ([sub, founder, beta, age, generation].some(r => r.error)) return reply({}, 503);
-    if (!authorized(sub.data, founder.data, beta.data, generation.data, mayUseAtlasAccount(age.data))) return reply({}, 403);
+    if (generation.data !== true || !mayUseAtlasAccount(age.data)) return reply({}, 403);
     const raw = await req.text();
     if (raw.length > 3000) return reply({}, 413);
-    const input = validate(JSON.parse(raw) ?? {});
+    const payload = JSON.parse(raw) ?? {};
+    if (payload.action === "plan") {
+      const { tier } = resolveAtlasEntitlements(sub.data, new Date(), founder.data, beta.data);
+      const result = plan(tier, payload.costs);
+      if ("error" in result) return reply({}, result.error === "forbidden" ? 403 : 400);
+      return reply(result);
+    }
+    if (!authorized(sub.data, founder.data, beta.data, generation.data, mayUseAtlasAccount(age.data))) return reply({}, 403);
+    const input = validate(payload);
     if (!input) return reply({}, 400);
     const key = Deno.env.get("ATLAS_PROSPECTS_BRAVE_KEY");
     const live = key && Deno.env.get("ATLAS_PROSPECTS_LIVE") === "true";

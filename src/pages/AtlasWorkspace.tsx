@@ -52,6 +52,7 @@ import {
 } from "@/lib/atlas/studyFlow";
 import { AtlasStudyFlowPanel } from "@/components/atlas/AtlasStudyFlowPanel";
 import { roadmapRequest } from "@/lib/atlas/nativeLearning";
+import { AtlasCapitalPlan } from "@/components/atlas/AtlasCapitalPlan";
 import { AtlasProspects } from "@/components/atlas/AtlasProspects";
 import { AtlasOpportunityPanel } from "@/components/atlas/AtlasOpportunityPanel";
 import { AtlasResearchPilot } from "@/components/atlas/AtlasResearchPilot";
@@ -645,6 +646,20 @@ function AccountAtlasWorkspace() {
     <section aria-label="Learning resources in Atlas" className="min-w-0">
       <div className="w-full min-w-0 space-y-4">
         <div className="min-w-0 space-y-6 break-words">
+          {user && !atlasTierLoading && (
+            <AtlasCapitalPlan
+              key={JSON.stringify([user.id, atlasTier, progress.selectedPath, storedProject?.id])}
+              tier={atlasTier}
+              branch={branchData?.branch.title ?? "Any career path"}
+              project={storedProject?.title}
+              onPrompt={preparePrompt}
+              calculate={async costs => {
+                const { data, error } = await supabase.functions.invoke("atlas-prospects", { body: { action: "plan", costs } });
+                if (error) throw error;
+                return data;
+              }}
+            />
+          )}
           {user && !atlasTierLoading && atlasTier === "elite" && (
             <AtlasProspects
               key={user.id}
