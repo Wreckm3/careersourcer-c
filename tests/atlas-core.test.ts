@@ -496,7 +496,7 @@ describe("Atlas provider configuration", () => {
 describe("Atlas server entitlements", () => {
   it("uses the feature entitlement map for reservation guards", () => {
     assert.equal(getAtlasFeatureMinimumTier("mentorship"), "free");
-    assert.equal(getAtlasFeatureMinimumTier("memory"), "builder");
+    assert.equal(getAtlasFeatureMinimumTier("memory"), "free");
     assert.equal(getAtlasFeatureMinimumTier("research"), "elite");
   });
 

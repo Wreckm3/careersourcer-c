@@ -34,6 +34,7 @@ export const PLANS: Record<Tier, TierPlan> = {
       "Lessons with practical projects",
       "100 Atlas credits each UTC month when free access is open",
       "Atlas access remains subject to pilot and age-eligibility safeguards",
+      "Atlas remembers your project and goals",
       "Builder tips throughout lessons",
       "Free curated video library",
       "Progress and streak tracking",
@@ -53,7 +54,7 @@ export const PLANS: Record<Tier, TierPlan> = {
       "Focus Mode",
       "Personalized learning priorities",
       "Beginner roadmaps and milestone planning",
-      "Persistent Atlas project memory",
+      "Step-by-step guidance that carries on across sessions",
     ],
   },
   professional: {
@@ -70,6 +71,7 @@ export const PLANS: Record<Tier, TierPlan> = {
       "Expanded project and learning context",
       "Detailed project feedback",
       "Skill-gap guidance",
+      "Explains each concept and shows how to apply it to your own project",
       "Support for picking up where you left off, when available",
     ],
   },
@@ -84,6 +86,7 @@ export const PLANS: Record<Tier, TierPlan> = {
     features: [
       "Everything in Plus",
       "More room for Atlas to use project context",
+      "The fastest AI-assisted route, with a free fallback when tools cost money",
       "Career and collaboration strategy",
       "Project portfolio planning",
       "Future opportunities and team intelligence when available",

@@ -61,7 +61,7 @@ export function getAtlasSubscriptionCapabilities(tier: Tier): AtlasSubscriptionC
     productName: "Explorer",
     atlasLevel: "guide",
     canUseAtlas: true,
-    canPersistProjectMemory: false,
+    canPersistProjectMemory: true,
     canPersistRoadmaps: false,
     canTrackMilestones: false,
     enabledModes: EXPLORER_MODES,
