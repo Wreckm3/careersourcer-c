@@ -831,6 +831,19 @@ function AccountAtlasWorkspace() {
                   key={`${user.id}:${attachmentReset}`}
                   attachmentsEnabled={attachmentsEnabled}
                   visionEnabled={visionEnabled}
+                  analyzeYouTube={visionEnabled && attachmentsEnabled ? async (id, start, signal) => {
+                    const { data, error } = await supabase.functions.invoke("atlas-youtube", {
+                      body: { id, start, requestId: crypto.randomUUID() }, signal,
+                    });
+                    if (error || data?.id !== id || data?.start !== start || typeof data.notes !== "string") {
+                      const status = error?.context?.status;
+                      throw new Error(status === 429 ? "The clip limit was reached. Try captions instead."
+                        : status === 403 ? "Video access is unavailable for this account."
+                        : status === 503 || status === 404 ? "Clip analysis is not enabled. Paste captions below."
+                        : "Could not inspect this minute. Check the start time and public access, or paste captions.");
+                    }
+                    return data.notes;
+                  } : undefined}
                   audioPilotUserId={import.meta.env.VITE_ATLAS_AUDIO_PILOT_ENABLED === "true" && visionEnabled && attachmentsEnabled ? user.id : undefined}
                   visionUnavailableReason={visionReleaseEnabled && composerMode === "ready" && !visionEnabled ? "Photo and video analysis is currently available to eligible adult learners aged 18 and over." : undefined}
                   accessChecking={composerMode === "rechecking"}

@@ -43,6 +43,7 @@ export interface AtlasConversationProps {
   audioPilotUserId?: string;
   visionUnavailableReason?: string;
   attachmentsEnabled?: boolean;
+  analyzeYouTube?: (id: string, start: number, signal: AbortSignal) => Promise<string>;
   onModeChange?: (mode: AtlasResponseMode) => void;
   onPreparePrompt: (prompt: string) => void;
   onRetry?: () => void;
@@ -222,6 +223,7 @@ export function AtlasConversation({
   onDraftChange,
   onSubmit,
   attachmentsEnabled = false,
+  analyzeYouTube,
   visionEnabled = false,
   audioPilotUserId,
   visionUnavailableReason,
@@ -559,9 +561,9 @@ export function AtlasConversation({
           {visionUnavailableReason && <p className="mb-2 text-xs text-atlas-muted">{visionUnavailableReason}</p>}
           {accessChecking && <p role="status" className="mb-2 text-xs text-atlas-muted">Checking Atlas access… your attachments will be kept.</p>}
           {attachmentsEnabled && <div className="mb-2 space-y-2">
-            {youtubeIds.length === 1 && <AtlasYouTubeReference key={youtubeIds[0]} videoId={youtubeIds[0]} availableChars={ATLAS_ATTACHMENT_MAX_CHARS - files.reduce((sum, file) => sum + file.text.length, 0)} disabled={streaming || fileBusy || accessLocked || files.length >= ATLAS_ATTACHMENT_MAX_FILES || youtubeMismatch} attached={files.some(file => file.name === youtubeTranscriptName(youtubeIds[0]))} onAttach={attachTranscript} />}
-            {youtubeIds.length > 1 && <p role="status" className="text-xs text-atlas-muted">To import a transcript, use one YouTube video link per draft.</p>}
-            {youtubeMismatch && <p role="alert" className="text-xs text-atlas-foreground">The attached YouTube transcript belongs to a different video. Remove it or restore its matching video link before sending.</p>}
+            {youtubeIds.length === 1 && <AtlasYouTubeReference key={youtubeIds[0]} videoId={youtubeIds[0]} analyze={analyzeYouTube} availableChars={ATLAS_ATTACHMENT_MAX_CHARS - files.reduce((sum, file) => sum + file.text.length, 0)} disabled={accessChecking || streaming || fileBusy || accessLocked || files.length >= ATLAS_ATTACHMENT_MAX_FILES || youtubeMismatch} attached={files.some(file => file.name === youtubeTranscriptName(youtubeIds[0]))} onAttach={attachTranscript} />}
+            {youtubeIds.length > 1 && <p role="status" className="text-xs text-atlas-muted">Use one YouTube video per draft to analyze a clip or import captions.</p>}
+            {youtubeMismatch && <p role="alert" className="text-xs text-atlas-foreground">The attached YouTube reference needs its matching link. Remove it or restore its matching video link before sending.</p>}
             {!!files.length && <div className="flex flex-wrap gap-2">{files.map(file => <div key={file.name} className="flex min-w-0 max-w-full items-center gap-2 rounded-lg border border-atlas-border bg-atlas-surface px-2 py-1.5 text-xs text-atlas-foreground">
               <FileText className="h-4 w-4 shrink-0 text-atlas-accent" aria-hidden="true" />
               <span className="min-w-0 truncate" title={file.name}>{file.name} <span className="text-atlas-muted">· {atlasFileKind(file.name)}</span></span>
