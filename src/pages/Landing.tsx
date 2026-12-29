@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowRight, Compass, BookOpen, BarChart3, Target, Zap, User, LogIn, Users } from "lucide-react";
+import { ArrowRight, Compass, BookOpen, BarChart3, Target, Zap, User, LogIn, Users, Play, Pause } from "lucide-react";
 import { useProgress } from "@/hooks/useProgress";
 import { useAuth } from "@/hooks/useAuth";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
@@ -38,6 +38,8 @@ const sectionFade = (delay = 0) => ({
 
 function FloatingParticles() {
   const ref = useRef<HTMLCanvasElement>(null);
+  const toggle = useRef<(() => void) | null>(null);
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -46,13 +48,14 @@ function FloatingParticles() {
     if (!canvas || !page || !ctx) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let animate = !reduced.matches;
+    setRunning(animate);
     const dots = Array.from({ length: 240 }, () => ({
-      x: Math.random(), y: Math.random(), speed: 8 + Math.random() * 10,
+      x: Math.random(), y: Math.random(), speed: 16 + Math.random() * 16,
       radius: 1.1 + Math.random() * 0.95, phase: Math.random() * Math.PI * 2,
       dx: 0, dy: 0, opacity: 0.5 + Math.random() * 0.32,
     }));
     let width = 0, height = 0, frame = 0, last = 0, elapsed = 0;
-    let visible = false;
     let pointer: { x: number; y: number } | null = null;
 
     const draw = (now: number) => {
@@ -73,7 +76,7 @@ function FloatingParticles() {
         const distance = Math.max(1, Math.hypot(vx, vy));
         const influence = pointer ? Math.max(0, 1 - distance / 185) : 0;
         const push = 68 * influence * influence / distance;
-        if (reduced.matches) dot.dx = dot.dy = 0;
+        if (!animate) dot.dx = dot.dy = 0;
         dot.dx += (vx * push - dot.dx) * ease;
         dot.dy += (vy * push - dot.dy) * ease;
         ctx.fillStyle = i % 3 ? "#70adff" : "#daeaff";
@@ -87,14 +90,14 @@ function FloatingParticles() {
         ctx.arc(x + dot.dx, y + dot.dy, radius, 0, Math.PI * 2);
         ctx.fill();
       }
-      if (!reduced.matches) frame = requestAnimationFrame(draw);
+      if (animate) frame = requestAnimationFrame(draw);
     };
 
     const sync = () => {
       cancelAnimationFrame(frame);
       last = 0;
       pointer = null;
-      if (visible && !document.hidden) {
+      if (!document.hidden) {
         frame = requestAnimationFrame(draw);
       } else {
         ctx.clearRect(0, 0, width, height);
@@ -109,36 +112,63 @@ function FloatingParticles() {
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       sync();
     });
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting;
+    const changeMotion = (enabled: boolean) => {
+      animate = enabled;
+      setRunning(enabled);
       sync();
-    });
+    };
+    toggle.current = () => changeMotion(!animate);
+    const followSystem = () => changeMotion(!reduced.matches);
     const move = (event: PointerEvent) => {
-      if (event.pointerType === "touch" || reduced.matches) return;
+      if (!animate) return;
       const rect = canvas.getBoundingClientRect();
       pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     };
     const leave = () => { pointer = null; };
     resize.observe(canvas);
-    observer.observe(canvas);
+    const release = (event: PointerEvent) => {
+      if (event.pointerType === "touch") leave();
+    };
+    page.addEventListener("pointerdown", move);
+    page.addEventListener("pointerup", release);
+    page.addEventListener("pointercancel", leave);
+    window.addEventListener("pageshow", sync);
     page.addEventListener("pointermove", move);
     page.addEventListener("pointerleave", leave);
     window.addEventListener("blur", leave);
-    reduced.addEventListener("change", sync);
+    reduced.addEventListener("change", followSystem);
     document.addEventListener("visibilitychange", sync);
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
-      observer.disconnect();
+      toggle.current = null;
+      page.removeEventListener("pointerdown", move);
+      page.removeEventListener("pointerup", release);
+      page.removeEventListener("pointercancel", leave);
+      window.removeEventListener("pageshow", sync);
       page.removeEventListener("pointermove", move);
       page.removeEventListener("pointerleave", leave);
       window.removeEventListener("blur", leave);
-      reduced.removeEventListener("change", sync);
+      reduced.removeEventListener("change", followSystem);
       document.removeEventListener("visibilitychange", sync);
     };
   }, []);
 
-  return <canvas ref={ref} aria-hidden="true" className="fixed inset-0 -z-10 w-full h-full pointer-events-none" />;
+  const label = running ? "Pause particles" : "Play particles";
+  return (
+    <>
+      <canvas ref={ref} aria-hidden="true" className="fixed inset-0 -z-10 w-full h-full pointer-events-none" />
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        onClick={() => toggle.current?.()}
+        className="fixed bottom-4 right-4 z-40 flex h-11 min-w-11 items-center justify-center gap-2 rounded-full border border-border bg-card px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        {running ? <Pause size={15} /> : <><Play size={15} /> Play particles</>}
+      </button>
+    </>
+  );
 }
 
 const steps = [
