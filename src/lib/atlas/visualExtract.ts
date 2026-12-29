@@ -138,7 +138,17 @@ export function planAtlasVideoSamples(duration: number) {
   };
 }
 
-async function videoSheet(file: File): Promise<AtlasVisualReference> {
+export function focusSamples(duration: number, start: number, seconds: number) {
+  planAtlasVideoSamples(duration);
+  if (!Number.isInteger(start) || start < 0 || !Number.isInteger(seconds) || seconds < 1 || seconds > 120 || duration - start < 1) {
+    throw new Error('Select a start time at least one second before the end and a length of 1–120 seconds.');
+  }
+  const length = Math.min(seconds,duration-start);
+  const plan = planAtlasVideoSamples(120);
+  return { ...plan, timesSeconds: plan.timesSeconds.map(time => start + time * length / 120) };
+}
+
+export async function videoSheet(file: File, range?: {start: number; seconds: number}): Promise<AtlasVisualReference> {
   if (file.size < 1 || file.size > ATLAS_VISUAL_VIDEO_MAX_BYTES) throw new Error('Choose a non-empty video up to 250 MB.');
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.preload = 'auto';
@@ -152,7 +162,7 @@ async function videoSheet(file: File): Promise<AtlasVisualReference> {
   try {
     document.body.appendChild(video);
     await waitForVideo(video, ['loadedmetadata', 'loadeddata'], () => video.readyState >= 1, () => { video.src = url; video.load(); });
-    const plan = planAtlasVideoSamples(video.duration);
+    const plan = range ? focusSamples(video.duration,range.start,range.seconds) : planAtlasVideoSamples(video.duration);
     if (!video.videoWidth || !video.videoHeight || video.videoWidth * video.videoHeight > MAX_VIDEO_PIXELS) {
       throw new Error('Choose a video below 16 megapixels per frame (4K is supported).');
     }

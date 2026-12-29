@@ -100,3 +100,13 @@ test('composer shows actual sample count, preserves the link and access checks',
   assert.match(source, /directVideoMismatch\) return/);
   assert.match(source, /visionEnabled \? visual : undefined/);
 });
+
+test('focus interval uses eight source-relative frames and cannot overflow the actual clip', async () => {
+  const {focusSamples} = await import('../src/lib/atlas/visualExtract.ts');
+  const plan = focusSamples(180,150,60);
+  assert.equal(plan.timesSeconds.length,8);
+  assert.ok(plan.timesSeconds.every(time=>time>150 && time<180));
+  for (const [start,length] of [[-1,2],[179.5,1],[180,2],[2,121],[0,0]]) {
+    assert.throws(()=>focusSamples(180,start,length));
+  }
+});

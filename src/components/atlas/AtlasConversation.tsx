@@ -5,10 +5,11 @@ import { atlasFileKind, readAtlasReferenceFile } from "@/lib/atlas/mediaExtract"
 import { findYouTubeVideoIds, mismatchedYouTubeTranscript, youtubeTranscriptName } from "../../../supabase/functions/_shared/atlas/youtube";
 import { AtlasYouTubeReference } from "./AtlasYouTubeReference";
 import { fetchAtlasDirectVideo, findDirectVideoLinks } from "@/lib/atlas/directVideoLink";
-import { ATLAS_VISUAL_ACCEPT, atlasVisualKind, readAtlasVisual } from "@/lib/atlas/visualExtract";
+import { ATLAS_VISUAL_ACCEPT, atlasVisualKind, readAtlasVisual, videoSheet } from "@/lib/atlas/visualExtract";
 import type { AtlasVisualReference } from "../../../supabase/functions/_shared/atlas/vision";
 import { ScanEye } from "lucide-react";
 import { ATLAS_AUDIO_SOURCE_MAX_BYTES } from "../../../supabase/functions/_shared/atlas/audio";
+import { localSpeech } from "@/lib/atlas/localSpeech";
 import { transcribeSelectedAtlasVideo } from "@/lib/atlas/audioTransport";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
@@ -239,14 +240,19 @@ export function AtlasConversation({
   const [speechSource, setSpeechSource] = useState<File>();
   const [speech, setSpeech] = useState<AtlasTextAttachment>();
   const [speechError, setSpeechError] = useState<string | null>(null);
-  const audioEnabled = Boolean(audioPilotUserId && visionEnabled && attachmentsEnabled);
+  const audioEnabled = Boolean(visionEnabled && attachmentsEnabled);
+  const [clip, setClip] = useState<{start:number; seconds:number}>();
+  const [clipStart, setClipStart] = useState("0");
+  const [clipLength, setClipLength] = useState("15");
+  const [speechStatus, setSpeechStatus] = useState("");
   const clearSpeech = () => {
     audioImport.current?.abort();
+    setClip(undefined); setClipStart("0"); setClipLength("15"); setSpeechStatus("");
     setSpeechSource(undefined); setSpeech(undefined); setSpeechError(null);
   };
   const retainSpeechSource = (file: File, prepared: AtlasVisualReference) => {
     clearSpeech();
-    if (audioEnabled && prepared.kind === "video" && file.size <= ATLAS_AUDIO_SOURCE_MAX_BYTES) setSpeechSource(file);
+    if (prepared.kind === "video") setSpeechSource(file);
   };
   const reading = useRef(false);
   const mounted = useRef(false);
@@ -327,14 +333,32 @@ export function AtlasConversation({
       }
     }
   };
-  const loadSpeech = async () => {
-    if (!audioEnabled || !audioPilotUserId || !speechSource || speech || !visual || visual.kind !== "video" ||
+  const resample = async (range?: {start:number; seconds:number}) => {
+    if (!speechSource || !visionEnabled || streaming || accessChecking || accessLocked || reading.current || directVideoMismatch) return;
+    reading.current = true; setFileBusy(true); setVisualError(null);
+    try {
+      const next = await videoSheet(speechSource,range);
+      if (mounted.current) {
+        setVisual(next); setClip(range); setSpeech(undefined); setSpeechError(null);
+      }
+    } catch (reason) {
+      if (mounted.current) setVisualError(reason instanceof Error ? reason.message : "Cannot sample this section.");
+    } finally {
+      reading.current = false;
+      if (mounted.current) setFileBusy(false);
+    }
+  };
+  const loadSpeech = async (cloud = false) => {
+    if ((cloud && (!audioPilotUserId || clip)) || !audioEnabled || !speechSource || speech || !visual || visual.kind !== "video" ||
         streaming || accessChecking || accessLocked || reading.current || directVideoMismatch || files.length) return;
     const controller = new AbortController();
     audioImport.current = controller;
     reading.current = true; setFileBusy(true); setSpeechError(null);
     try {
-      const attachment = await transcribeSelectedAtlasVideo(speechSource, audioPilotUserId, controller.signal);
+      setSpeechStatus(cloud ? "Requesting speech transcription…" : "Reading audio locally…");
+      const attachment = cloud && audioPilotUserId
+        ? await transcribeSelectedAtlasVideo(speechSource, audioPilotUserId, controller.signal)
+        : await localSpeech(speechSource, clip?.start ?? 0, clip?.seconds ?? 120, controller.signal, setSpeechStatus);
       if (mounted.current && !controller.signal.aborted) {
         if (!validateAtlasAttachments([...files, attachment])) throw new Error("Remove another text attachment to make room for the speech transcript, then retry.");
         setSpeech(attachment);
@@ -344,6 +368,7 @@ export function AtlasConversation({
     } finally {
       if (audioImport.current === controller) {
         audioImport.current = null; reading.current = false;
+        if (mounted.current) setSpeechStatus("");
         if (mounted.current) setFileBusy(false);
       }
     }
@@ -572,10 +597,10 @@ export function AtlasConversation({
             {!!files.length && <details className="rounded border border-atlas-border p-2 text-xs text-atlas-muted"><summary className="cursor-pointer">Review extracted text before sending</summary>{files.map(file => <div key={file.name} className="mt-2"><p>{file.name}</p><pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words text-atlas-foreground">{file.text}</pre></div>)}</details>}
             {!!files.length && <p className="text-xs text-atlas-muted">{files.reduce((sum, file) => sum + file.text.length, 0).toLocaleString()} / 6,000 characters. Only extracted text is sent to the AI when you send. Image OCR reads English text, not visual design; PDF, Word and Excel extraction omits images/layout. Use captions for video/audio; original media is not sent. Do not attach passwords or private keys. Replies may be saved in your usual history. Saved learning plans are not changed by file review.</p>}
           </div>}
-          {visionEnabled && <div className="mb-2 space-y-2 text-xs text-atlas-muted">
+          {visionEnabled && <div className="mb-2 max-h-[42vh] space-y-2 overflow-y-auto text-xs text-atlas-muted">
             {directVideoLinks.length === 1 && visualSource !== directVideoLinks[0] && <div className="rounded-lg border border-atlas-border bg-atlas-surface p-2.5">
               <p className="font-medium text-atlas-foreground">Direct video file detected</p>
-              <p className="mt-1 leading-5">Atlas cannot inspect the link until you load samples. Load 4–8 timestamped visual samples (based on clip length) from an MP4 or WebM up to 25 MB and 5 minutes. Your browser contacts the file host and uses your data. Only load media you own or have permission to analyze. No audio or continuous motion is analyzed.</p>
+              <p className="mt-1 leading-5">Atlas cannot inspect the link until you load samples. Load 4–8 timestamped visual samples (based on clip length) from an MP4 or WebM up to 25 MB and 5 minutes. Your browser contacts the file host and uses your data. Only load media you own or have permission to analyze. Speech can be added separately when available. Motion between samples is unknown.</p>
               <button type="button" disabled={streaming || fileBusy || accessChecking || accessLocked} onClick={() => void importDirectVideo(directVideoLinks[0])} className="mt-2 rounded-md bg-atlas-accent px-3 py-1.5 font-medium text-atlas-button-foreground disabled:opacity-40">Load visual samples</button>
             </div>}
             {directVideoLinks.length > 1 && <p role="status">Use one direct video file link per message.</p>}
@@ -586,11 +611,31 @@ export function AtlasConversation({
               <div className="flex items-center justify-between gap-2"><strong className="text-atlas-foreground">{visual.kind === "video" ? `${visualSource ? "Linked video" : "Video frame"} preview · ${visual.timestampsMs.length} sampled stills` : "Visual reference preview"}</strong><button type="button" disabled={streaming || fileBusy} className="rounded p-1 hover:bg-atlas-background" onClick={() => { setVisual(undefined); setVisualSource(undefined); setVisualError(null); clearSpeech(); }} aria-label="Remove visual reference"><X className="h-4 w-4" /></button></div>
               <img src={visual.dataUrl} alt={visual.kind === "video" ? `${visual.timestampsMs.length} sampled video frames with approximate times` : "Selected visual reference"} className="mt-2 max-h-64 max-w-full rounded object-contain" />
               <p className="mt-2 leading-5">Review before sending. The compressed preview and any reviewed text attachments are sent to Atlas on send. {audioEnabled ? "Intervening motion is unavailable; speech is separate and optional." : "Video audio and intervening motion are unavailable."} Normal metered credits apply. Only share authorized work; avoid identifiable photos of minors, personal data, identification documents, passwords and confidential material.</p>
-              {audioEnabled && visual.kind === "video" && speechSource && !speech && <div className="mt-3 space-y-1">
-                <p>Optional: transcribe up to the first two minutes of speech. Clicking sends extracted audio (not the original video) to OpenAI and uses the separate audio pilot budget. Only share voices you have permission to process; no identifiable minors or sensitive recordings. Remove other text attachments before transcribing.</p>
-                <button type="button" className="rounded-md bg-atlas-accent px-3 py-1.5 font-medium text-atlas-button-foreground disabled:opacity-40"
-                  disabled={streaming || fileBusy || accessChecking || accessLocked || directVideoMismatch || files.length > 0}
-                  onClick={() => void loadSpeech()}>Transcribe speech</button>
+              {visual.kind === "video" && speechSource && <div className="mt-3 space-y-2">
+                <p className="font-medium text-atlas-foreground">{clip ? `Focused from ${clip.start}s for up to ${clip.seconds}s` : "Full clip overview"}</p>
+                <fieldset disabled={streaming || fileBusy || accessChecking || accessLocked || directVideoMismatch} className="flex flex-wrap items-end gap-2">
+                  <label>Start (s)<input className="block w-20 rounded bg-atlas-background p-2" type="number" min={0} max={299} value={clipStart} onChange={e=>setClipStart(e.target.value)}/></label>
+                  <label>Length (s)<input className="block w-20 rounded bg-atlas-background p-2" type="number" min={1} max={120} value={clipLength} onChange={e=>setClipLength(e.target.value)}/></label>
+                  <button type="button" disabled={!clipStart || !clipLength} className="rounded border border-atlas-border p-2 text-atlas-accent" onClick={()=>void resample({start:Number(clipStart),seconds:Number(clipLength)})}>Focus 8 frames</button>
+                  {clip && <button type="button" className="p-2 underline" onClick={()=>void resample()}>Full overview</button>}
+                </fieldset>
+                <p>Choose 1–120 seconds for fast steps. Changing the preview clears its transcript.</p>
+                {audioEnabled && !speech && (speechSource.size > ATLAS_AUDIO_SOURCE_MAX_BYTES
+                  ? <p>Visuals only for files over 25 MB. Trim the file for speech.</p>
+                  : <>
+                    <p>English speech · {clip ? "focused section" : "first 2 minutes"}. On-device Whisper loads about 65 MB on first use, including model files from Hugging Face. Your audio stays on this device. Only use authorized recordings without sensitive details or identifiable minors.</p>
+                    {files.length>0 && <p>Remove text files before transcribing.</p>}
+                    {speechStatus ? <p role="status">{speechStatus} <button type="button" className="underline" onClick={()=>audioImport.current?.abort()}>Cancel</button></p> :
+                      <button type="button" className="rounded-md bg-atlas-accent px-3 py-2 font-medium text-atlas-button-foreground disabled:opacity-40"
+                        disabled={streaming || fileBusy || accessChecking || accessLocked || directVideoMismatch || files.length>0}
+                        onClick={()=>void loadSpeech()}>Transcribe on device</button>}
+                    {audioPilotUserId && !clip && !speechStatus && <details>
+                      <summary>Optional cloud transcription</summary>
+                      <p>Send the first two minutes of audio to OpenAI using the separate paid audio budget.</p>
+                      <button type="button" disabled={streaming || fileBusy || accessChecking || accessLocked || directVideoMismatch || files.length>0}
+                        onClick={()=>void loadSpeech(true)}>Send audio to OpenAI</button>
+                    </details>}
+                  </>)}
               </div>}
               {speech && <details className="mt-3 rounded-md border border-atlas-border p-2">
                 <summary className="cursor-pointer font-medium">Speech excerpt · review before sending</summary>
