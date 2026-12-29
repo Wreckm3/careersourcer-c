@@ -4,7 +4,7 @@ import { ArrowRight, Compass, BookOpen, BarChart3, Target, Zap, User, LogIn, Use
 import { useProgress } from "@/hooks/useProgress";
 import { useAuth } from "@/hooks/useAuth";
 import { AtlasIcon } from "@/components/career/AtlasIcon";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 
 const rotatingPhrases = [
   "Find your path.",
@@ -35,6 +35,103 @@ const sectionFade = (delay = 0) => ({
   viewport: { once: true, margin: "-80px" as const },
   transition: { delay, duration: 0.5 },
 });
+
+function FloatingParticles() {
+  const ref = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = ref.current;
+    const section = canvas?.parentElement;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !section || !ctx) return;
+
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const dots = Array.from({ length: 150 }, () => ({
+      x: Math.random(), y: Math.random(), speed: 5 + Math.random() * 8,
+      radius: 0.7 + Math.random() * 0.8, phase: Math.random() * Math.PI * 2,
+      dx: 0, dy: 0, opacity: 0.25 + Math.random() * 0.35,
+    }));
+    let width = 0, height = 0, frame = 0, last = 0, elapsed = 0;
+    let visible = false;
+    let pointer: { x: number; y: number } | null = null;
+
+    const draw = (now: number) => {
+      const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+      last = now;
+      elapsed += dt;
+      ctx.clearRect(0, 0, width, height);
+      const count = Math.min(dots.length, Math.ceil(width * height / 5900));
+      const ease = 1 - Math.exp(-9 * dt);
+      for (let i = 0; i < count; i++) {
+        const dot = dots[i];
+        dot.y -= dt * dot.speed / (height + 16);
+        if (dot.y < 0) dot.y += 1;
+        const x = dot.x * width + 9 * Math.sin(elapsed * 0.4 + dot.phase);
+        const y = dot.y * (height + 16) - 8;
+        const vx = pointer ? x - pointer.x : 0;
+        const vy = pointer ? y - pointer.y : 0;
+        const distance = Math.max(1, Math.hypot(vx, vy));
+        const influence = pointer ? Math.max(0, 1 - distance / 155) : 0;
+        const push = 48 * influence * influence / distance;
+        dot.dx += (vx * push - dot.dx) * ease;
+        dot.dy += (vy * push - dot.dy) * ease;
+        ctx.fillStyle = i % 3 ? "#70adff" : "#daeaff";
+        ctx.globalAlpha = dot.opacity + influence * 0.32;
+        ctx.beginPath();
+        ctx.arc(x + dot.dx, y + dot.dy, dot.radius + influence * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      frame = requestAnimationFrame(draw);
+    };
+
+    const sync = () => {
+      cancelAnimationFrame(frame);
+      last = 0;
+      pointer = null;
+      if (visible && !reduced.matches && !document.hidden) {
+        frame = requestAnimationFrame(draw);
+      } else {
+        ctx.clearRect(0, 0, width, height);
+      }
+    };
+    const resize = new ResizeObserver(() => {
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * scale);
+      canvas.height = Math.round(height * scale);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      sync();
+    });
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || reduced.matches) return;
+      const rect = canvas.getBoundingClientRect();
+      pointer = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    };
+    const leave = () => { pointer = null; };
+    resize.observe(canvas);
+    observer.observe(section);
+    section.addEventListener("pointermove", move);
+    section.addEventListener("pointerleave", leave);
+    reduced.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      resize.disconnect();
+      observer.disconnect();
+      section.removeEventListener("pointermove", move);
+      section.removeEventListener("pointerleave", leave);
+      reduced.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+
+  return <canvas ref={ref} aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none" />;
+}
 
 const steps = [
   { icon: Compass, title: "Discover Your Path", desc: "Explore different fields and find what genuinely interests you." },
@@ -142,8 +239,9 @@ export default function Landing() {
       </section>
 
       {/* HOW IT WORKS */}
-      <section className="py-24 px-6 border-t border-border">
-        <div className="max-w-4xl mx-auto">
+      <section className="relative py-24 px-6 border-t border-border">
+        <FloatingParticles />
+        <div className="relative max-w-4xl mx-auto">
           <motion.h2
             className="text-2xl sm:text-3xl font-black tracking-tight text-center mb-14"
             {...sectionFade()}
