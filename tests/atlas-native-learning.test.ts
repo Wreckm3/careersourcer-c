@@ -38,6 +38,6 @@ test("explicit roadmap requests open learning context and preserve StudyFlow gen
   assert.match(route, /openContextPanel\(\s*["']learning["']\s*\)/);
   assert.match(route, /if\s*\(!studyFlowReady\s*\|\|\s*studyFlowError\)\s*\{[\s\S]*?return;/);
   assert.match(route, /if\s*\(studyFlow\?\.proposed_roadmap\)\s*\{[\s\S]*?return;/);
-  assert.match(route, /await handleGenerateStudyFlow\(studyFlow\?\.active_roadmap\s*\?\s*["']revise["']\s*:\s*["']generate["'],\s*trimmed,\s*trimmed\)/);
+  assert.match(route, /await handleGenerateStudyFlow\(studyFlow\?\.active_roadmap\s*\?\s*["']revise["']\s*:\s*["']generate["'],\s*trimmed,\s*trimmed(?:,\s*requestId)?\)/);
   assert.match(workspace, /const openContextPanel\s*=\s*useCallback\([\s\S]*?setActivePanel\(panel\);[\s\S]*?setFocusMode\(false\);[\s\S]*?setContextOpen\(true\);[\s\S]*?setMobileDrawer\(["']context["']\)/);
 });

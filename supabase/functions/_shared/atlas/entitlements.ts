@@ -34,7 +34,7 @@ const TIER_ORDER: readonly AtlasTier[] = ["free", "builder", "professional", "el
 
 const FEATURE_MINIMUM_TIER: Record<AtlasFeature, AtlasTier> = {
   mentorship: "free",
-  memory: "builder",
+  memory: "free",
   video_analysis: "professional",
   learning_continuity: "professional",
   research: "elite",

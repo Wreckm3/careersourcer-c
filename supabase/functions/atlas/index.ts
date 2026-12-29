@@ -39,6 +39,7 @@ import {
 import { normalizeAtlasLessonContext } from "../_shared/atlas/learningContext.ts";
 import { careerBranchIds, summarizeCareerProgress, chooseCareerTools, chooseCareerExperiments, chooseProWorkflow, type BranchPlan, type EvidenceRef } from "../_shared/atlas/careerIntelligence.ts";
 import { MENTOR_STYLES, mentorStyleInstruction } from "../_shared/atlas/mentorStyle.ts";
+import { capabilityLadderInstruction } from "../_shared/atlas/capabilityLadder.ts";
 import { buildAtlasConversationInstructions, STUDYFLOW_PROACTIVITY } from "../_shared/atlas/mentorProactivity.ts";
 import {
   AtlasStudyFlowAssessmentResponse,
@@ -786,7 +787,10 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         ? studyFlowAssessmentPrompt(studyContext, assessmentTarget.lesson, assessmentTarget.evidence)
         : operation === "generate" || operation === "revise"
           ? studyFlowPrompt(studyContext, operation, activeStudyFlow)
-          : buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle), parsed.data.experienceV1 === true);
+          : [
+              buildAtlasConversationInstructions(entitlements.atlasLevel, studyContext, trustedLessonContext, parsed.data.feature, mentorStyleInstruction(parsed.data.mentorStyle), parsed.data.experienceV1 === true),
+              parsed.data.feature === "mentorship" ? capabilityLadderInstruction(entitlements.atlasLevel) : "",
+            ].filter(Boolean).join("\n\n");
     input = teamTaskContext
       ? [{ role: "user", content: "Recommend one practical learning exercise for my assigned team task." }]
       : operation === "assess"
