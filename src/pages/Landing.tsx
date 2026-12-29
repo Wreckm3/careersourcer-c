@@ -46,10 +46,10 @@ function FloatingParticles() {
     if (!canvas || !section || !ctx) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const dots = Array.from({ length: 150 }, () => ({
-      x: Math.random(), y: Math.random(), speed: 5 + Math.random() * 8,
-      radius: 0.7 + Math.random() * 0.8, phase: Math.random() * Math.PI * 2,
-      dx: 0, dy: 0, opacity: 0.25 + Math.random() * 0.35,
+    const dots = Array.from({ length: 240 }, () => ({
+      x: Math.random(), y: Math.random(), speed: 8 + Math.random() * 10,
+      radius: 1.1 + Math.random() * 0.95, phase: Math.random() * Math.PI * 2,
+      dx: 0, dy: 0, opacity: 0.5 + Math.random() * 0.32,
     }));
     let width = 0, height = 0, frame = 0, last = 0, elapsed = 0;
     let visible = false;
@@ -60,7 +60,7 @@ function FloatingParticles() {
       last = now;
       elapsed += dt;
       ctx.clearRect(0, 0, width, height);
-      const count = Math.min(dots.length, Math.ceil(width * height / 5900));
+      const count = Math.min(dots.length, Math.ceil(width * height / 4050));
       const ease = 1 - Math.exp(-9 * dt);
       for (let i = 0; i < count; i++) {
         const dot = dots[i];
@@ -73,22 +73,28 @@ function FloatingParticles() {
         const distance = Math.max(1, Math.hypot(vx, vy));
         const influence = pointer ? Math.max(0, 1 - distance / 155) : 0;
         const push = 48 * influence * influence / distance;
+        if (reduced.matches) dot.dx = dot.dy = 0;
         dot.dx += (vx * push - dot.dx) * ease;
         dot.dy += (vy * push - dot.dy) * ease;
         ctx.fillStyle = i % 3 ? "#70adff" : "#daeaff";
-        ctx.globalAlpha = dot.opacity + influence * 0.32;
+        const radius = dot.radius + influence * 0.9;
+        ctx.globalAlpha = 0.08 + influence * 0.12;
         ctx.beginPath();
-        ctx.arc(x + dot.dx, y + dot.dy, dot.radius + influence * 0.7, 0, Math.PI * 2);
+        ctx.arc(x + dot.dx, y + dot.dy, radius * 2.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = Math.min(1, dot.opacity + influence * 0.32);
+        ctx.beginPath();
+        ctx.arc(x + dot.dx, y + dot.dy, radius, 0, Math.PI * 2);
         ctx.fill();
       }
-      frame = requestAnimationFrame(draw);
+      if (!reduced.matches) frame = requestAnimationFrame(draw);
     };
 
     const sync = () => {
       cancelAnimationFrame(frame);
       last = 0;
       pointer = null;
-      if (visible && !reduced.matches && !document.hidden) {
+      if (visible && !document.hidden) {
         frame = requestAnimationFrame(draw);
       } else {
         ctx.clearRect(0, 0, width, height);
