@@ -37,9 +37,9 @@ const sectionFade = (delay = 0) => ({
 });
 
 const steps = [
-  { icon: Compass, title: "Choose a subject", desc: "Try coding, business or creative work. No need to decide on a career yet." },
-  { icon: BookOpen, title: "Try a project", desc: "Follow a short lesson, then put it into practice with a hands-on task." },
-  { icon: BarChart3, title: "Keep learning", desc: "See what you have finished and choose what to tackle next." },
+  { icon: Compass, title: "Discover Your Path", desc: "Explore different fields and find what genuinely interests you." },
+  { icon: BookOpen, title: "Develop Your Skills", desc: "Learn through practical projects and real-world challenges." },
+  { icon: BarChart3, title: "Turn Skills Into Income", desc: "Discover ways to make money, find potential clients and start earning with guidance from Atlas." },
 ];
 
 const values = [
