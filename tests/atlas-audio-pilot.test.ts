@@ -117,3 +117,21 @@ test('client and server gates stay off by default; speech is reviewable and cann
   assert.match(sql,/revoke all on function public.reserve_atlas_audio_pilot.*from public, anon, authenticated/);
   assert.match(sql,/lifetime_budget_micro_kes/);
 });
+
+test('on-device recognition labels transcript segments in original time and refuses empty text', async () => {
+  const {speechNotes} = await import('../src/lib/atlas/localSpeech.ts');
+  const note = speechNotes([{text:' Click Play ', timestamp:[1.5,2]}],60,10);
+  assert.match(note.text,/61\.5s\] Click Play/);
+  assert.ok(validateAtlasAttachments([note]));
+  assert.throws(()=>speechNotes([],0,10));
+  assert.throws(()=>speechNotes([{text:' ',timestamp:[0,1]}],0,10));
+});
+
+test('on-device worker is opt-in, separated from cloud transcription and terminated on completion',()=>{
+  const source=readFileSync('src/lib/atlas/localSpeech.ts','utf8');
+  assert.doesNotMatch(source,/fetch\(|transcribeSelectedAtlasVideo/);
+  assert.match(source,/worker\.terminate\(\)/);
+  const composer=readFileSync('src/components/atlas/AtlasConversation.tsx','utf8');
+  assert.match(composer,/onClick=\{\(\)=>void loadSpeech\(\)\}>Transcribe on device/);
+  assert.match(composer,/setVisual\(next\); setClip\(range\); setSpeech\(undefined\)/);
+});

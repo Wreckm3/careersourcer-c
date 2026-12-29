@@ -1,12 +1,24 @@
-# Atlas Audio Intelligence — disabled pilot (22 December 2026)
+# Atlas video speech — on-device and optional cloud paths
 
-## Scope
+## On-device English transcription
+
+In the Atlas composer, eligible adults with existing Vision and attachment access can select an authorized local video. Visuals retain the 250 MiB and 5 minute bounds. For a specific passage set start and length (whole seconds, 1–120 seconds long) and select Focus 8 frames. The focused sheet uses timestamps relative to the original video. Changing the preview clears any previous transcript.
+
+For a file up to 25 MiB with decodable audio select Transcribe on device. The default speech interval is the first two minutes or the focused range, clipped to the end of the track. Audio is downmixed and resampled locally, then passed to a dedicated worker. No microphone, GPU service, additional API key or paid speech request. Cancel terminates the worker. A browser may finish an in-progress decode before cancellation takes effect. If there is no speech track, the visual preview remains usable.
+
+The first use loads roughly 65 MB before compression including the pinned quantized Whisper tiny English model from Hugging Face and the local Transformers.js and WebAssembly runtime. The model host receives normal download metadata, never the learner's media. Browser caching is best effort. Small or offline devices may need a shorter clip or manual captions. Review for incorrect words, timing errors and hallucinations. Only send authorized material. The submitted transcript and JPEG use the normal metered Atlas turn. The original video and audio are not sent by this path.
+
+Release with npm ci and npm run build so prebuild publishes the speech worker and pinned runtime together. Check asset serving, model downloads and browser cache in the deployment. Redeploy the matching Atlas vision guidance for the tutorial instructions. No SQL, new provider activation, billing changes or age gate changes. Verify a narrated clip, focus section, silent clip, cancel, change files, account changes and large-file fallback. Never enable the separate cloud pilot as a fallback for local errors.
+
+## Existing optional paid pilot (disabled)
+
+### Cloud scope
 
 The existing visual reference is unchanged. After selecting a local video or importing an authorized public MP4/WebM, an eligible adult can optionally select **Transcribe speech** if the release is enabled. The browser decodes the audio locally, downmixes to mono and encodes up to the first 120 seconds as 16 kHz/16-bit PCM WAV (max 3,840,044 bytes). Source video must be at most 25 MiB for speech extraction; ordinary visual-only uploads retain their existing limits. Browser codecs vary, and audio extraction is not guaranteed on Android. No microphone, streaming capture, original video upload, server URL fetch or YouTube download is used.
 
 A separately keyed Edge Function receives only canonical WAV, verifies the authenticated adult and generation-access gates, reserves a separate budget atomically, and sends one audio request to OpenAI's `gpt-transcribe` endpoint. The returned text is reviewed, then attached alongside the sampled frames in a normal metered Atlas mentorship turn. The user sees what will be sent. The speech excerpt is tied to the currently selected visual reference, not automatically sent, and removed on selection changes or accepted submit. The excerpt covers approximately 0–120 seconds; it has no word-level timestamps, speaker identities, music or sound-event analysis. Atlas must not claim full audiovisual understanding. No raw audio or transcript is stored in the pilot budget ledger. Normal Atlas conversation/attachment handling and provider retention policies still apply to the conversation; don't attach sensitive recordings or identifiable minors.
 
-## Disabled by design
+### Disabled by design
 
 The founder has explicitly requested **no paid transcription activation**. The following are all necessary before a request can be dispatched; do not configure or enable them in this release:
 

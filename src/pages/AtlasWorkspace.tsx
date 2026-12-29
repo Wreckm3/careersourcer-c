@@ -498,7 +498,7 @@ function AccountAtlasWorkspace() {
     if (vision && !visionEnabled) return;
     if (files?.length && !attachmentsEnabled) return;
     const rawInput = retryAttempt?.prompt ?? input;
-    const trimmed = rawInput.trim() || (vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
+    const trimmed = rawInput.trim() || (vision?.kind === "video" ? "Teach this clip step by step from the sampled frames and any speech notes. Flag unclear actions and give me a first task." : vision ? "Explain the attached visual reference and guide my next practical step." : files?.length ? "Explain these attached reference files and suggest the next practical step." : "");
     if (!trimmed || opening || streaming || studyFlowBusy || !controllerContext || accessLocked || workspaceCheckingAccess) return;
 
     if (retryAttempt && retryAttempt.userId !== controllerContext.userId) return;
