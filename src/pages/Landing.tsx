@@ -41,9 +41,9 @@ function FloatingParticles() {
 
   useEffect(() => {
     const canvas = ref.current;
-    const section = canvas?.parentElement;
+    const page = canvas?.parentElement;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !section || !ctx) return;
+    if (!canvas || !page || !ctx) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const dots = Array.from({ length: 240 }, () => ({
@@ -71,8 +71,8 @@ function FloatingParticles() {
         const vx = pointer ? x - pointer.x : 0;
         const vy = pointer ? y - pointer.y : 0;
         const distance = Math.max(1, Math.hypot(vx, vy));
-        const influence = pointer ? Math.max(0, 1 - distance / 155) : 0;
-        const push = 48 * influence * influence / distance;
+        const influence = pointer ? Math.max(0, 1 - distance / 185) : 0;
+        const push = 68 * influence * influence / distance;
         if (reduced.matches) dot.dx = dot.dy = 0;
         dot.dx += (vx * push - dot.dx) * ease;
         dot.dy += (vy * push - dot.dy) * ease;
@@ -120,23 +120,25 @@ function FloatingParticles() {
     };
     const leave = () => { pointer = null; };
     resize.observe(canvas);
-    observer.observe(section);
-    section.addEventListener("pointermove", move);
-    section.addEventListener("pointerleave", leave);
+    observer.observe(canvas);
+    page.addEventListener("pointermove", move);
+    page.addEventListener("pointerleave", leave);
+    window.addEventListener("blur", leave);
     reduced.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
       observer.disconnect();
-      section.removeEventListener("pointermove", move);
-      section.removeEventListener("pointerleave", leave);
+      page.removeEventListener("pointermove", move);
+      page.removeEventListener("pointerleave", leave);
+      window.removeEventListener("blur", leave);
       reduced.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
     };
   }, []);
 
-  return <canvas ref={ref} aria-hidden="true" className="absolute inset-0 w-full h-full pointer-events-none" />;
+  return <canvas ref={ref} aria-hidden="true" className="fixed inset-0 -z-10 w-full h-full pointer-events-none" />;
 }
 
 const steps = [
@@ -162,7 +164,8 @@ export default function Landing() {
   const primaryLabel = user ? (hasProgress ? "Continue Learning" : "Start Learning") : "Get Started";
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="isolate min-h-screen bg-background">
+      <FloatingParticles />
       <header className="pointer-events-none fixed inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 py-4 sm:px-5 sm:py-5">
         <motion.button
           onClick={() => navigate("/")}
@@ -196,7 +199,9 @@ export default function Landing() {
 
       {/* HERO */}
       <section className="min-h-screen flex flex-col items-center justify-center px-5 pt-24 pb-12 text-center relative">
-        <div className="absolute inset-0 pointer-events-none overflow-hidden">
+        <div className="absolute inset-0 pointer-events-none overflow-hidden"
+          style={{ background: "radial-gradient(ellipse 45% 35% at 50% 50%, hsl(var(--background) / 0.68), transparent)" }}
+        >
           <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[500px] h-[500px] rounded-full bg-accent-blue/5 blur-[120px]" />
         </div>
 
@@ -246,7 +251,6 @@ export default function Landing() {
 
       {/* HOW IT WORKS */}
       <section className="relative py-24 px-6 border-t border-border">
-        <FloatingParticles />
         <div className="relative max-w-4xl mx-auto">
           <motion.h2
             className="text-2xl sm:text-3xl font-black tracking-tight text-center mb-14"
