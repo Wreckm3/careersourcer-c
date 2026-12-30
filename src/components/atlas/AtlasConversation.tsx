@@ -1,3 +1,4 @@
+import { addChoice, guidanceChoices, routes } from "@/lib/atlas/smartGuidance";
 import { isValidElement, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, Lock, RotateCcw, Send, Paperclip, X, FileText } from "lucide-react";
 import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_MAX_CHARS, validateAtlasAttachments, type AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
@@ -422,6 +423,9 @@ export function AtlasConversation({
     previousMessageCount.current = messages.length;
   }, [messages]);
 
+  const latest = messages.at(-1);
+  const choices = guidanceChoices(draft, latest?.role === "assistant" ? latest.content : "", Boolean(files.length || visual));
+
   const preparePrompt = (prompt: string) => {
     onPreparePrompt(prompt);
     window.requestAnimationFrame(() => textareaRef.current?.focus());
@@ -646,6 +650,17 @@ export function AtlasConversation({
             </div>}
             {fileBusy && !attachmentsEnabled && <p role="status">Preparing reference locally…</p>}
           </div>}
+          {!streaming && !fileBusy && !accessChecking && !accessLocked && choices.length > 0 && (
+            <div className="mb-2 flex items-center gap-2 overflow-x-auto py-1 text-xs" role="group" aria-label="Optional project preferences">
+              <span className="shrink-0 text-atlas-muted">{choices === routes ? "How should we do this?" : "Budget?"}</span>
+              {choices.map(choice => {
+                const next = addChoice(draft, choice);
+                return <button key={choice} type="button" disabled={next.length > 2000}
+                  className="shrink-0 rounded-full border border-atlas-border bg-atlas-surface px-3 py-2 text-atlas-foreground hover:border-atlas-accent focus-visible:ring-2 focus-visible:ring-atlas-accent disabled:opacity-40"
+                  onClick={() => preparePrompt(next)}>{choice}</button>;
+              })}
+            </div>
+          )}
           <form
             onSubmit={(event) => {
               event.preventDefault();
