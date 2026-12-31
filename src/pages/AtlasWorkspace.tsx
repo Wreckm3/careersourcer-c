@@ -1,3 +1,4 @@
+import { partialNotice } from "@/lib/atlas/smartGuidance";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Focus, Menu, PanelRightClose, PanelRightOpen } from "lucide-react";
@@ -538,6 +539,7 @@ function AccountAtlasWorkspace() {
     setDraft("");
     setStreaming(true);
     setLastFailedPrompt(null);
+    let visibleAnswer = "";
     let pendingMessages: AtlasConversationMessage[] | null = null;
 
     try {
@@ -548,10 +550,12 @@ function AccountAtlasWorkspace() {
       setMessages([...plan.messages, { role: "assistant", content: "" }]);
 
       const { answer } = await streamAtlasResponse({ ...plan.request, requestId, ...(experienceEnabled ? { experienceV1: true as const } : {}), ...(mentorStyleEnabled ? { mentorStyle } : {}), ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) }, (answer) => {
+        visibleAnswer = answer;
         if (current()) setMessages([...plan.messages, { role: "assistant", content: answer }]);
       }, attachmentTurn ? accountId : undefined);
 
       if (!current()) return;
+      visibleAnswer = "";
       saveTurn({ chatId, requestId, prompt, answer });
       await controller.recordAssistantReply(plan, answer);
       if (!current()) return;
@@ -559,6 +563,14 @@ function AccountAtlasWorkspace() {
     } catch (caught) {
       if (!current()) return;
       const failure = caught as Error & { upgrade?: boolean };
+      if (pendingMessages && visibleAnswer.trim()) {
+        const answer = visibleAnswer.trimEnd() + "\n\n" + partialNotice;
+        setMessages([...pendingMessages, { role: "assistant", content: answer }]);
+        saveTurn({ chatId, requestId, prompt, answer });
+        setLastFailedPrompt(null);
+        await refreshAtlasCredits();
+        return;
+      }
       setMessages(pendingMessages ?? priorMessages);
       setLastFailedPrompt({ prompt, requestId, messages: priorMessages, userId: controllerContext.userId, ...(attachmentTurn ? { textAttachments: files } : {}), ...(vision ? { visualReference: vision } : {}) });
       setError({

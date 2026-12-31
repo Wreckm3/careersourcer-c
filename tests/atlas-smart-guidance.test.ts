@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guidanceChoices, routes, budgets, addChoice } from "../src/lib/atlas/smartGuidance.ts";
+import { guidanceChoices, routes, budgets, devices, addChoice } from "../src/lib/atlas/smartGuidance.ts";
 import { priceEvidence, pricingPages } from "../supabase/functions/_shared/atlas/toolPricing.ts";
 
 test("project, upload, follow-up and ordinary prompts", () => {
@@ -13,8 +13,8 @@ test("choices preserve text, avoid duplicate questions and respect manual work",
   const first = addChoice("Siege Wheel", "Hybrid");
   assert.equal(first, "Siege Wheel\nApproach: Hybrid");
   assert.equal(guidanceChoices(first, "", true), budgets);
-  assert.deepEqual(guidanceChoices(addChoice(first, "Free only"), "", true), []);
-  assert.deepEqual(guidanceChoices(addChoice("Make a video", "Manual"), "", true), []);
+  assert.equal(guidanceChoices(addChoice(first, "Free only"), "", true), devices);
+  assert.equal(guidanceChoices(addChoice("Make a video", "Manual"), "", true), devices);
 });
 const turns = [{role:"user",content:"Create an animation https://example.org/private"}, {role:"user",content:"Approach: AI tools"}];
 test("no external calls for restricted access, manual projects or unrelated work", async () => {

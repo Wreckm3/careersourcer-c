@@ -14,6 +14,8 @@ export interface AtlasRoutingContext {
   essentialMode: boolean;
   feature: string;
   messageCharacters: number;
+  chatPrompt?: string;
+  hasAttachment?: boolean;
   processingLevel?: AtlasProcessingLevel;
   operation?: AtlasCompletionOperation;
 }
@@ -57,6 +59,21 @@ export function classifyAtlasCompletionOperation(input: {
   return "conversation";
 }
 
+const tierLimit = { free: 700, builder: 1200, professional: 2500, elite: 4000 };
+
+export function chatLimit(prompt: string, tier: AtlasRoutingContext["tier"], attached = false) {
+  const cap = tierLimit[tier] ?? 700;
+  const request = prompt.trim();
+  if (attached) return Math.min(cap, 2500);
+  if (/^(hi|hello|hey|thanks|thank you|yo)[!.? ]*$/i.test(request)) return 300;
+  const target = /deep research|comprehensive research|in.depth research|research report/i.test(request) ? 4000
+    : /detailed|project plan|end.to.end|full guide|continue from|build a|complete guide/i.test(request) ? 2500
+    : /compare|alternatives?|pricing|ai tools?|approach:|budget:|recommend for me/i.test(request) ? 2000
+    : /step.by.step|tutorial|how (do|can) i|walk me through|generate my prompt|guide me|explain in|animation/i.test(request) || request.length > 180 ? 1500
+    : 700;
+  return Math.min(cap, target);
+}
+
 export function routeAtlasRequest(context: AtlasRoutingContext): AtlasRoutingResult {
   const essentialMode = context.essentialMode || context.availableCredits <= 20;
   const requested = context.processingLevel ?? "auto";
@@ -74,7 +91,9 @@ export function routeAtlasRequest(context: AtlasRoutingContext): AtlasRoutingRes
   if (finalCost.credits > context.availableCredits) {
     throw new Error("Atlas credits unavailable");
   }
-  const maxOutputTokens = context.operation
+  const maxOutputTokens = context.chatPrompt !== undefined && context.feature === "mentorship"
+    ? Math.min(essentialMode ? 700 : 4000, chatLimit(context.chatPrompt, context.tier, context.hasAttachment))
+    : context.operation
     ? OPERATION_OUTPUT_TOKENS[context.operation]
     : finalCost.tokens;
 

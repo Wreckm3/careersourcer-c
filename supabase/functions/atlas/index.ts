@@ -39,6 +39,7 @@ import {
 import { normalizeAtlasLessonContext } from "../_shared/atlas/learningContext.ts";
 import { careerBranchIds, summarizeCareerProgress, chooseCareerTools, chooseCareerExperiments, chooseProWorkflow, type BranchPlan, type EvidenceRef } from "../_shared/atlas/careerIntelligence.ts";
 import { MENTOR_STYLES, mentorStyleInstruction } from "../_shared/atlas/mentorStyle.ts";
+import { chatDelivery } from "../_shared/atlas/chatDelivery.ts";
 import { priceEvidence } from "../_shared/atlas/toolPricing.ts";
 import { capabilityLadderInstruction } from "../_shared/atlas/capabilityLadder.ts";
 import { buildAtlasConversationInstructions, STUDYFLOW_PROACTIVITY } from "../_shared/atlas/mentorProactivity.ts";
@@ -443,6 +444,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       essential_mode: boolean;
       period_key: string;
     };
+    const chat = parsed.data.feature === "mentorship" && !parsed.data.studyFlowOperation &&
+      !parsed.data.teamTaskId && !parsed.data.teamProjectMessageId;
+    const delivery = chatDelivery();
     let route;
     try {
       route = routeAtlasRequest({
@@ -450,6 +454,8 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         availableCredits: wallet.available,
         essentialMode: wallet.essential_mode,
         feature: parsed.data.feature,
+        chatPrompt: chat ? parsed.data.messages.at(-1)?.content : undefined,
+        hasAttachment: Boolean(parsed.data.visualReference || parsed.data.textAttachments?.length),
         messageCharacters: parsed.data.messages.reduce((sum, message) => sum + message.content.length, 0),
         operation: classifyAtlasCompletionOperation({
           feature: parsed.data.feature,
@@ -596,6 +602,23 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
           // prevent independently settling known usage or holding uncertain cost.
           try { await waitForProviderPersistence?.(); } catch {
             console.error("Atlas provider dispatch latch remains held");
+          }
+          const release = chat && dispatched && !delivery.delivered();
+          if (release) {
+            const params = {
+              _request_uuid: requestUuid, _input: providerUsage?.inputTokens ?? null,
+              _cached: providerUsage?.cachedTokens ?? null, _output: providerUsage?.outputTokens ?? null,
+              _reasoning: providerUsage?.reasoningTokens ?? null, _response_id: providerUsage?.responseId ?? providerResponseId,
+            };
+            // Safe after a lost acknowledgement because the RPC locks and checks the reservation.
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const result = await service.rpc("atlas_settle_unanswered_chat", params);
+                if (!result.error) return;
+              } catch { /* Retry once, then leave the reservation for reconciliation. */ }
+            }
+            console.error("Atlas unanswered chat settlement pending", requestUuid);
+            return;
           }
           const { error } = provider.provider === "groq"
             ? await service.rpc("atlas_settle_groq_metered_request", {
@@ -821,6 +844,10 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       ? atlasStudyFlowStructuredOutput(operation)
       : null;
     if (parsed.data.visualReference) instructions += "\n\n" + ATLAS_VISION_GUIDANCE;
+    if (chat) {
+      const words = route.maxOutputTokens <= 700 ? 95 : route.maxOutputTokens <= 1200 ? 160 : 300;
+      instructions += "\nAnswer the next useful step first. Keep within " + words + " words or the shorter limit above. For broad requests give the best route and one actionable test, then offer a relevant follow-up. If asked to continue, resume where the previous answer stopped without repeating it.";
+    }
     const providerBody = {
       instructions,
       input: parsed.data.visualReference ? atlasVisionInput(input, parsed.data.visualReference) : input,
@@ -963,7 +990,9 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
       if (result.kind === "structured") {
         structuredProviderOutput = result.outputText;
       } else {
-        providerStream = result.body;
+        providerStream = chat
+          ? observeAtlasProviderSseStream(result.body, 200, () => { providerFailureObserved = true; }, undefined, delivery.observe)
+          : result.body;
         waitForProviderPersistence = result.waitForProviderPersistence;
       }
     } else {
@@ -996,6 +1025,7 @@ export async function handleAtlasRequest(req: Request): Promise<Response> {
         },
         undefined,
         (payload) => {
+          if (chat) delivery.observe(payload);
           const usage = finalMeteredUsage(payload, provider.model, (reason) => {
             console.warn("Atlas terminal usage rejected", reason);
           });

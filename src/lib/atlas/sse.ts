@@ -4,6 +4,7 @@ export interface AtlasSseUpdate {
   partDone?: boolean;
   error?: string;
   completed?: boolean;
+  interrupted?: boolean;
 }
 
 type UnknownRecord = Record<string, unknown>;
@@ -78,6 +79,11 @@ export function parseAtlasSseFrame(frame: string): AtlasSseUpdate | null {
       return text ? { text, partDone: true } : null;
     }
 
+    if (payload.type === "response.incomplete" ||
+        (payload.type === "response.completed" && asRecord(payload.response)?.status === "incomplete")) {
+      const text = responseOutputText(payload.response);
+      return text ? { text, replace: true, interrupted: true } : { interrupted: true };
+    }
     if (payload.type === "response.completed") {
       const text = responseOutputText(payload.response);
       return text ? { text, replace: true, completed: true } : { completed: true };

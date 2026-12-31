@@ -47,10 +47,22 @@ async function sample(url: string, request: typeof fetch) {
   }
 }
 
+// Only cache fixed public URLs. Never store learner messages or failed checks.
+const publicPrices = new Map<string, {at: number; data: {url:string; excerpt:string}}>();
+async function cachedSample(url: string, request: typeof fetch) {
+  if (request !== fetch) return sample(url, request);
+  const now = Date.now();
+  const hit = publicPrices.get(url);
+  if (hit && now - hit.at < 900000 && Math.floor(hit.at / 86400000) === Math.floor(now / 86400000)) return hit.data;
+  const data = await sample(url, request);
+  if (data) publicPrices.set(url, {at:now, data});
+  return data;
+}
+
 export async function priceEvidence(allowed: boolean, messages: {role:string; content:string}[], request = fetch) {
   if (!allowed) return "";
   const urls = pricingPages(messages);
   if (!urls.length) return "";
-  const results = await Promise.all(urls.map(url => sample(url, request)));
+  const results = await Promise.all(urls.map(url => cachedSample(url, request)));
   return JSON.stringify({date:new Date().toISOString().slice(0,10), sources:urls.map((url,i) => results[i] ?? {url, unavailable:true})});
 }

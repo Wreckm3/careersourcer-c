@@ -1,4 +1,4 @@
-import { addChoice, guidanceChoices, routes } from "@/lib/atlas/smartGuidance";
+import { addChoice, guidanceChoices, routes, devices, budgets } from "@/lib/atlas/smartGuidance";
 import { isValidElement, type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import { Check, Copy, Loader2, Lock, RotateCcw, Send, Paperclip, X, FileText } from "lucide-react";
 import { ATLAS_ATTACHMENT_ACCEPT, ATLAS_ATTACHMENT_MAX_FILES, ATLAS_ATTACHMENT_MAX_CHARS, validateAtlasAttachments, type AtlasTextAttachment } from "../../../supabase/functions/_shared/atlas/attachments";
@@ -652,7 +652,7 @@ export function AtlasConversation({
           </div>}
           {!streaming && !fileBusy && !accessChecking && !accessLocked && choices.length > 0 && (
             <div className="mb-2 flex items-center gap-2 overflow-x-auto py-1 text-xs" role="group" aria-label="Optional project preferences">
-              <span className="shrink-0 text-atlas-muted">{choices === routes ? "How should we do this?" : "Budget?"}</span>
+              <span className="shrink-0 text-atlas-muted">{choices === routes ? "How should we do this?" : choices === budgets ? "Budget?" : choices === devices ? "Device?" : "Next?"}</span>
               {choices.map(choice => {
                 const next = addChoice(draft, choice);
                 return <button key={choice} type="button" disabled={next.length > 2000}

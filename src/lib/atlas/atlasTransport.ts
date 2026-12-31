@@ -53,6 +53,7 @@ export async function streamAtlasResponse(
   let buffer = "";
   let answer = "";
   let completed = false;
+  let interrupted = false;
 
   const processFrames = (complete = false) => {
     const frames = buffer.split(/\r?\n\r?\n/);
@@ -62,6 +63,7 @@ export async function streamAtlasResponse(
       const update = parseAtlasSseFrame(frame);
       if (!update) continue;
       if (update.error) throw new Error(update.error);
+      interrupted ||= Boolean(update.interrupted);
       completed ||= Boolean(update.completed);
       const next = mergeAtlasText(answer, update);
       if (next !== answer) {
@@ -89,7 +91,7 @@ export async function streamAtlasResponse(
 
   buffer += decoder.decode();
   processFrames(true);
-  return { answer: requireAtlasAnswer(answer, completed) };
+  return { answer: requireAtlasAnswer(answer, completed && !interrupted) };
 }
 
 export function streamAtlasTeamRecommendation(
